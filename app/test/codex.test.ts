@@ -6,6 +6,9 @@ import type { Session } from "../src/core/brain.ts";
 import { CodexBrain } from "../src/main/codex.ts";
 import { fakeModel, toolsIn, type Step } from "./fake-model.ts";
 
+// The first start of Codex, a large program, can be slow on a PC that has just booted.
+vi.setConfig({ testTimeout: 30_000 });
+
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).forEach((undo) => undo()));
 
