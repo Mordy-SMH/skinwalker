@@ -17,7 +17,7 @@ const input = $<HTMLTextAreaElement>("#say textarea");
 const send = $<HTMLButtonElement>("#say button");
 const signIn = $("#sign-in");
 
-const view = new CharacterView($("#stage"), { framing: "bust" });
+const view = new CharacterView($("#stage"), { framing: "standing" });
 view.lookAt("pointer");
 let hasBody = false;
 

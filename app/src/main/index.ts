@@ -171,10 +171,10 @@ function serve(folders: Record<string, string>): void {
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
-    width: 440,
-    // Tall like a phone, but never taller than the screen.
+    width: 700,
+    // Taller than wide, but never taller than the screen.
     height: Math.min(860, screen.getPrimaryDisplay().workAreaSize.height),
-    minWidth: 340,
+    minWidth: 480,
     minHeight: 520,
     // The menu shows when Alt is pressed.
     autoHideMenuBar: true,

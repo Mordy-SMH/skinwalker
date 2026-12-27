@@ -17,27 +17,27 @@
   display: none !important;
 }
 
-/* The character on top, the chat below. In a wide window both stay in one centered column. */
+/* The chat on the left, the character in a strip on the right. */
 body {
   position: relative;
   display: grid;
-  grid-template: minmax(0, 40fr) minmax(0, 60fr) / minmax(0, 620px);
-  justify-content: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 7fr) minmax(0, 3fr);
   height: 100vh;
   margin: 0;
   overflow: hidden;
-  background: radial-gradient(ellipse 90% 45% at 50% 22%, #363b48, var(--back));
+  background: radial-gradient(ellipse 45% 60% at 88% 60%, #363b48, var(--back));
   color: var(--text);
 }
 
 #stage {
+  grid-area: 1 / 2;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  mask-image: linear-gradient(#000 82%, transparent);
 }
 
 main {
+  grid-area: 1 / 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -174,7 +174,7 @@ textarea:focus-visible {
   position: absolute;
   inset: 0;
   z-index: 1;
-  padding: 44px max(var(--edge), calc(50% - 310px)) var(--edge);
+  padding: 24px max(var(--edge), calc(50% - 310px)) var(--edge);
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--raised) transparent;
