@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, shell } from "electron";
 import type { Access, State } from "../bridge.ts";
 import { Assistant, type Character } from "../core/assistant.ts";
 import { Folders } from "../core/folders.ts";
@@ -171,10 +171,13 @@ function serve(folders: Record<string, string>): void {
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
-    width: 1100,
-    height: 780,
-    minWidth: 380,
+    width: 440,
+    // Tall like a phone, but never taller than the screen.
+    height: Math.min(860, screen.getPrimaryDisplay().workAreaSize.height),
+    minWidth: 340,
     minHeight: 520,
+    // The menu shows when Alt is pressed.
+    autoHideMenuBar: true,
     backgroundColor: "#15161b",
     title: "Skinwalker",
     webPreferences: { preload: join(app.getAppPath(), "dist/preload/index.cjs") },

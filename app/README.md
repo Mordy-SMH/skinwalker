@@ -62,13 +62,13 @@ Requests, runs, file access and refusals are written to `access-log.jsonl`.
 
 ## Your data
 
-**Skinwalker > Open data folder** shows everything the app keeps: both access lists and the log, chats and remembered facts for each character, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
+Press **Alt** to show the menu. **Skinwalker > Open data folder** shows everything the app keeps: both access lists and the log, chats and remembered facts for each character, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
 
 An optional `settings.json` there can set `character`, `charactersFolder`, `model` and `effort`. Leave `model` out to use your plan's default.
 
 ## Characters
 
-Switch in the **Character** menu. Besides the renderer's files, a pack can hold `persona.md`, which says who the character is and how they talk. The names under `expressions` in `profile.json` become the moods they can show.
+Press **Alt** to show the menu, then switch under **Character**. Besides the renderer's files, a pack can hold `persona.md`, which says who the character is and how they talk. The names under `expressions` in `profile.json` become the moods they can show.
 
 ## Check changes
 

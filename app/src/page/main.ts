@@ -30,6 +30,9 @@ function bubble(kind: "user" | "character" | "problem", text = ""): HTMLParagrap
   return line;
 }
 
+// Keep the newest message in sight when the chat gets shorter.
+new ResizeObserver(() => (chat.scrollTop = chat.scrollHeight)).observe(chat);
+
 let line: HTMLParagraphElement | null = null;
 const speech = new Speech({
   text(more) {
