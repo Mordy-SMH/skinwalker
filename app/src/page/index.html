@@ -12,6 +12,18 @@
   <body>
     <main id="stage" aria-hidden="true"></main>
     <aside>
+      <header>
+        <button id="show-access" type="button" aria-expanded="false" aria-controls="access">Access</button>
+      </header>
+      <section id="access" hidden>
+        <h2>Waiting for you</h2>
+        <div id="requests"></div>
+        <h2>Folders</h2>
+        <div id="folders"></div>
+        <button id="add-folder" class="quiet" type="button">Add a folder</button>
+        <h2>Commands</h2>
+        <div id="approved"></div>
+      </section>
       <div id="chat" role="log" aria-live="polite"></div>
       <section id="sign-in" hidden>
         <p>Sign in with ChatGPT to start talking. This uses your ChatGPT plan, never API credits.</p>

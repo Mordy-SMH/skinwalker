@@ -1,6 +1,6 @@
 # Skinwalker
 
-A personal AI assistant for Windows. The main agent, Ellen, lives on your PC as an app you talk to. She can't control the PC. Sub-agents, which come later, will write and run code in a [walled-off sandbox](sandbox/README.md), with your graphics card but without your files.
+A personal AI assistant for Windows. The main agent, Ellen, lives on your PC as an app you talk to. She can only run commands you approve and open folders you choose, and both lists start empty. Sub-agents, which come later, will write and run code in a [walled-off sandbox](sandbox/README.md), with your graphics card but without your files.
 
 | Folder | What it is |
 | --- | --- |

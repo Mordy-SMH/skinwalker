@@ -1,10 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, ipcMain, Menu, net, protocol, shell } from "electron";
-import type { State } from "../bridge.ts";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from "electron";
+import type { Access, State } from "../bridge.ts";
 import { Assistant, type Character } from "../core/assistant.ts";
+import { Folders } from "../core/folders.ts";
 import { Memory } from "../core/memory.ts";
+import { Whitelist } from "../core/whitelist.ts";
+import { carryOut } from "./actions.ts";
 import { listCharacters, readCharacter } from "./characters.ts";
 import { CodexBrain } from "./codex.ts";
 
@@ -52,6 +55,25 @@ async function start(): Promise<void> {
   else character = readCharacter(join(charactersFolder, chosen));
 
   const name = character?.name ?? "The assistant";
+  const record = (entry: object) =>
+    appendFileSync(join(data, "access-log.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`);
+  const access = (): Access => ({ ...whitelist.show(), folders: folders.show() });
+  const changed = () => window.webContents.send("access", access());
+  const folders = new Folders({
+    file: join(data, "folders.json"),
+    offLimits: [data, resolve(app.getAppPath(), app.isPackaged ? "." : "..")],
+    record,
+    changed,
+  });
+  const whitelist = new Whitelist({
+    file: join(data, "whitelist.json"),
+    carryOut,
+    canChange: (path) => folders.canChange(path),
+    record,
+    changed,
+  });
+  for (const { problem } of [folders, whitelist]) if (problem) problems.push(problem);
+
   const brain = new CodexBrain({
     folder: join(data, "codex"),
     openBrowser: (url) => void shell.openExternal(url),
@@ -62,7 +84,7 @@ async function start(): Promise<void> {
   });
   app.on("will-quit", () => brain.close());
   const memory = new Memory(join(data, "memory", chosen ?? "nobody"));
-  const assistant = character && new Assistant(brain, memory, character);
+  const assistant = character && new Assistant(brain, memory, character, [whitelist, folders]);
 
   const handle = (channel: string, act: (argument: unknown) => unknown) =>
     ipcMain.handle(channel, (event, argument) => {
@@ -81,6 +103,7 @@ async function start(): Promise<void> {
       character: character && { name, url: `${PAGE}/characters/${encodeURIComponent(chosen!)}/` },
       problems: found,
       signedIn,
+      access: access(),
       history: memory.recent(4000),
     };
   });
@@ -89,6 +112,27 @@ async function start(): Promise<void> {
     if (!assistant || typeof text !== "string" || !text.trim()) return "There is nobody to talk to.";
     return problemWith(assistant.say(text.trim(), (piece) => window.webContents.send("piece", piece)));
   });
+  // Only the buttons on the Access screen send these.
+  handle("decide", (choice) => {
+    const { id, approve } = choice as { id: string; approve: boolean };
+    return attempt(() => whitelist.decide(id, approve === true));
+  });
+  handle("removeCommand", (name) => attempt(() => whitelist.remove(String(name))));
+  handle("addFolder", () =>
+    attempt(async () => {
+      const { filePaths } = await dialog.showOpenDialog(window, {
+        title: `Choose a folder ${name} may read`,
+        buttonLabel: "Add folder",
+        properties: ["openDirectory"],
+      });
+      if (filePaths[0]) folders.add(filePaths[0]);
+    }),
+  );
+  handle("setFolderWrite", (choice) => {
+    const { path, write } = choice as { path: string; write: boolean };
+    return attempt(() => folders.setWrite(path, write === true));
+  });
+  handle("removeFolder", (path) => attempt(() => folders.remove(String(path))));
   handle("stop", () => assistant?.stop());
 
   Menu.setApplicationMenu(menu(settings, characters, chosen));
@@ -100,6 +144,8 @@ const problemWith = (work: Promise<unknown>): Promise<string | null> =>
     () => null,
     (error: Error) => error.message,
   );
+
+const attempt = (work: () => unknown): Promise<string | null> => problemWith((async () => work())());
 
 function readSettings(problems: string[]): Settings {
   if (!existsSync(settingsFile)) return {};

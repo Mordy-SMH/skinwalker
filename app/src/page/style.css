@@ -40,6 +40,73 @@ aside {
   background: var(--panel);
 }
 
+header {
+  padding: 12px 16px 0;
+}
+
+#show-access,
+.quiet {
+  background: var(--raised);
+}
+
+#show-access {
+  width: 100%;
+}
+
+#show-access.waiting {
+  background: var(--accent);
+}
+
+#access {
+  flex: 1;
+  padding: 4px 16px 16px;
+  overflow-y: auto;
+}
+
+#access h2 {
+  margin: 16px 0 8px;
+  font-size: 1rem;
+}
+
+#access article {
+  margin-bottom: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--raised);
+  overflow-wrap: anywhere;
+}
+
+#access article p {
+  margin: 4px 0;
+}
+
+#access .empty,
+#access .label {
+  color: var(--quiet);
+}
+
+#access pre {
+  margin: 4px 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--back);
+  font: 13px/1.5 Consolas, monospace;
+  white-space: pre-wrap;
+}
+
+#access .warning {
+  color: #ffb86b;
+}
+
+#access .buttons {
+  display: flex;
+  gap: 8px;
+}
+
+#access .quiet {
+  border: 1px solid var(--quiet);
+}
+
 #chat {
   flex: 1;
   display: flex;

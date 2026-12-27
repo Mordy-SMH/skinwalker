@@ -1,6 +1,7 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Message } from "./brain.ts";
+import { save } from "./save.ts";
 import type { Tool, Toolbox, ToolResult } from "./tools.ts";
 
 const MAX_FACTS = 200;
@@ -55,9 +56,7 @@ export class Memory implements Toolbox {
       if (this.facts.length >= MAX_FACTS) return { ok: false, text: "Your memory is full. Forget something first." };
       if (index < 0) this.facts.push(fact.trim());
     }
-    // Written beside the old file and swapped in, so a crash can't leave half a file.
-    writeFileSync(`${this.factsFile}.new`, JSON.stringify(this.facts, null, 2));
-    renameSync(`${this.factsFile}.new`, this.factsFile);
+    save(this.factsFile, this.facts);
     return { ok: true, text: "Done." };
   }
 

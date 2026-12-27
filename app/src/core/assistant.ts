@@ -51,7 +51,8 @@ export class Assistant {
         if (piece.type === "text") reply += piece.text;
         show(piece);
       });
-      await this.brain.reply(`<now>${this.now().toString()}</now>\n${text}`, (chunk) => moods.push(chunk));
+      const news = this.toolboxes.flatMap((box) => box.news?.() ?? []).map((one) => `<app>${one}</app>\n`);
+      await this.brain.reply(`<now>${this.now().toString()}</now>\n${news.join("")}${text}`, (chunk) => moods.push(chunk));
       moods.end();
     } catch (error) {
       // The brain may have lost its place, so the next message starts from what is on file.
@@ -81,7 +82,10 @@ export class Assistant {
 
   private async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     const box = this.owners.get(name);
-    return box ? box.call(name, args) : { ok: false, text: `There is no tool called ${name}.` };
+    if (!box) return { ok: false, text: `There is no tool called ${name}.` };
+    const result = await box.call(name, args);
+    this.used += result.text.length;
+    return result;
   }
 
   private instructions(): string {
@@ -92,9 +96,9 @@ export class Assistant {
       `You are ${name}, and you live on the user's Windows PC as a 3D character they can see. ` +
         "Talk like a person in the room: usually one to three short sentences, no headings, lists or stage directions.",
       `Show feeling with your face. Start every reply with one of these tags, and add another where your mood changes: ${moods.map((mood) => `[${mood}]`).join(" ")}. The user sees the face, not the tag.`,
-      "You can only talk, show moods and remember things. You can't control the PC, open anything on it or see what is on it. " +
-        "If you are asked to, say you can't, and never pretend that you did.",
-      "Each message starts with the current time. Only mention it when it matters.",
+      "You can act only through your tools. Never say you did something unless its tool said it worked, and never pretend to see what is on the PC.",
+      ...this.toolboxes.flatMap((box) => box.about?.() ?? []),
+      "Each message starts with the current time, and sometimes news from the app. Only mention the time when it matters.",
       facts.length
         ? `What you remember:\n${facts.map((fact) => `- ${fact}`).join("\n")}`
         : "You don't know the user yet. Remember what you learn about them.",

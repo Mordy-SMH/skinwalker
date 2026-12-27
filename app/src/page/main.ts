@@ -1,5 +1,6 @@
 import { CharacterView } from "../../../character-renderer/src";
 import type { Bridge } from "../bridge.ts";
+import { showAccess } from "./access.ts";
 import { Speech } from "./speech.ts";
 
 declare global {
@@ -84,6 +85,7 @@ signIn.querySelector("button")!.onclick = async () => {
 };
 
 const state = await skinwalker.state();
+showAccess(state.access, state.character?.name ?? "The assistant");
 for (const { from, text } of state.history) bubble(from, text);
 for (const problem of state.problems) bubble("problem", problem);
 if (state.character) {

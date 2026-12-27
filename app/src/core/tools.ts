@@ -13,10 +13,14 @@ export interface ToolResult {
 }
 
 /**
- * A set of tools and the code that carries them out. The memory is the only one.
- * Never add one that reaches the PC unless the user asked for that exact ability.
+ * A set of tools and the code that carries them out: the memory, the command
+ * whitelist and the folder list. Anything that reaches the PC must go through the last two.
  */
 export interface Toolbox {
   readonly tools: Tool[];
+  /** Explains the tools to the brain when a conversation starts. */
+  about?(): string;
+  /** What happened since the last message that the brain should hear about. */
+  news?(): string[];
   call(name: string, args: Record<string, unknown>): Promise<ToolResult>;
 }
