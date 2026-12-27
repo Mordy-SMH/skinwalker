@@ -1,0 +1,7 @@
+{
+  "userns-remap": "default",
+  "bridge": "none",
+  "ipv6": false,
+  "dns": ["1.1.1.1", "9.9.9.9"],
+  "log-driver": "local"
+}
