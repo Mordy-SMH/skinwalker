@@ -1,0 +1,26 @@
+{
+  "name": "@skinwalker/app",
+  "productName": "Skinwalker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "start": "electron-vite build && electron .",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@openai/codex": "0.180.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/three": "^0.188.0",
+    "electron": "^45.8.2",
+    "electron-vite": "^6.0.0",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

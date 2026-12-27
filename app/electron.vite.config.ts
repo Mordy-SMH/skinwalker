@@ -1,0 +1,21 @@
+import { resolve } from "node:path";
+import { defineConfig } from "electron-vite";
+
+const at = (path: string) => resolve(import.meta.dirname, path);
+
+export default defineConfig({
+  main: { build: { outDir: "dist/main", lib: { entry: at("src/main/index.ts") } } },
+  preload: {
+    build: {
+      outDir: "dist/preload",
+      lib: { entry: at("src/preload/index.ts"), formats: ["cjs"] },
+      rollupOptions: { output: { entryFileNames: "[name].cjs" } },
+    },
+  },
+  renderer: {
+    root: at("src/page"),
+    // The character renderer lives next door and must share this app's three.js.
+    resolve: { dedupe: ["three"] },
+    build: { outDir: at("dist/page"), rollupOptions: { input: at("src/page/index.html") } },
+  },
+});

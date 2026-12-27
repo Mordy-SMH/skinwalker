@@ -1,0 +1,212 @@
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from "electron";
+import type { State } from "../bridge.ts";
+import { Assistant, type Character } from "../core/assistant.ts";
+import { readCommands, type Command } from "../core/commands.ts";
+import { CommandGate } from "../core/gate.ts";
+import { Memory } from "../core/memory.ts";
+import { carryOut } from "./actions.ts";
+import { listCharacters, readCharacter } from "./characters.ts";
+import { CodexBrain } from "./codex.ts";
+
+/** settings.json. Every entry is optional. */
+interface Settings {
+  character?: string;
+  charactersFolder?: string;
+  model?: string;
+  effort?: string;
+}
+
+const PAGE = "app://skinwalker";
+
+// Tests point this at an empty folder.
+if (process.env.SKINWALKER_DATA) app.setPath("userData", resolve(process.env.SKINWALKER_DATA));
+const data = app.getPath("userData");
+const files = {
+  settings: join(data, "settings.json"),
+  commands: join(data, "commands.json"),
+  log: join(data, "commands-log.jsonl"),
+};
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+if (!app.requestSingleInstanceLock()) app.quit();
+else void app.whenReady().then(start);
+
+async function start(): Promise<void> {
+  mkdirSync(data, { recursive: true });
+  const problems: string[] = [];
+  const settings = readSettings(problems);
+  const charactersFolder = resolve(settings.charactersFolder ?? join(app.getAppPath(), "../characters"));
+  const characters = listCharacters(charactersFolder);
+  const chosen = settings.character ?? characters[0];
+
+  serve({ "/characters/": charactersFolder, "/": join(app.getAppPath(), "dist/page") });
+  const window = createWindow();
+  app.on("second-instance", () => {
+    if (window.isMinimized()) window.restore();
+    window.focus();
+  });
+  app.on("window-all-closed", () => app.quit());
+
+  let character: Character | null = null;
+  if (!chosen) problems.push(`There is no character yet. Put a character's folder in ${charactersFolder}, then restart.`);
+  else if (!characters.includes(chosen)) problems.push(`There is no character called "${chosen}" in ${charactersFolder}.`);
+  else character = readCharacter(join(charactersFolder, chosen));
+
+  const name = character?.name ?? "The assistant";
+  const gate = new CommandGate(loadCommands(name, problems), {
+    async ask(command, action) {
+      const { response } = await dialog.showMessageBox(window, {
+        type: "question",
+        title: `${name} is asking`,
+        message: `Let ${name} do this?\n\n${command.description}`,
+        detail: "run" in action ? action.run.join(" ") : action.open,
+        buttons: ["No", "Yes"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      return response === 1;
+    },
+    carryOut,
+    record: (entry) => appendFileSync(files.log, `${JSON.stringify({ at: new Date().toISOString(), ...entry })}\n`),
+  });
+
+  const brain = new CodexBrain({
+    folder: join(data, "codex"),
+    openBrowser: (url) => void shell.openExternal(url),
+    model: settings.model,
+    effort: settings.effort,
+    config: process.env.SKINWALKER_CODEX_CONFIG,
+    provider: process.env.SKINWALKER_CODEX_PROVIDER,
+  });
+  app.on("will-quit", () => brain.close());
+  const memory = new Memory(join(data, "memory", chosen ?? "nobody"));
+  const assistant = character && new Assistant(brain, memory, character, [gate]);
+
+  const handle = (channel: string, act: (argument: unknown) => unknown) =>
+    ipcMain.handle(channel, (event, argument) => {
+      if (event.senderFrame?.origin !== PAGE) throw new Error("Not allowed.");
+      return act(argument);
+    });
+  handle("state", async (): Promise<State> => {
+    let signedIn = false;
+    const found = [...problems];
+    try {
+      signedIn = !!process.env.SKINWALKER_CODEX_PROVIDER || (await brain.signedIn());
+    } catch (error) {
+      found.push((error as Error).message);
+    }
+    return {
+      character: character && { name, url: `${PAGE}/characters/${encodeURIComponent(chosen!)}/` },
+      problems: found,
+      signedIn,
+      history: memory.recent(4000),
+    };
+  });
+  handle("signIn", () => problemWith(brain.signIn()));
+  handle("say", (text) => {
+    if (!assistant || typeof text !== "string" || !text.trim()) return "There is nobody to talk to.";
+    return problemWith(assistant.say(text.trim(), (piece) => window.webContents.send("piece", piece)));
+  });
+  handle("stop", () => assistant?.stop());
+
+  Menu.setApplicationMenu(menu(settings, characters, chosen));
+  await window.loadURL(`${PAGE}/index.html`);
+}
+
+const problemWith = (work: Promise<unknown>): Promise<string | null> =>
+  work.then(
+    () => null,
+    (error: Error) => error.message,
+  );
+
+function readSettings(problems: string[]): Settings {
+  if (!existsSync(files.settings)) return {};
+  try {
+    return JSON.parse(readFileSync(files.settings, "utf8")) as Settings;
+  } catch (error) {
+    problems.push(`settings.json was ignored: ${(error as Error).message}`);
+    return {};
+  }
+}
+
+function loadCommands(name: string, problems: string[]): Command[] {
+  if (!existsSync(files.commands)) copyFileSync(join(app.getAppPath(), "commands.default.json"), files.commands);
+  try {
+    return readCommands(readFileSync(files.commands, "utf8"));
+  } catch (error) {
+    problems.push(`${name} can't use any commands until commands.json is fixed: ${(error as Error).message}`);
+    return [];
+  }
+}
+
+/** Serve the page and the character packs, and nothing outside those folders. */
+function serve(folders: Record<string, string>): void {
+  protocol.handle("app", (request) => {
+    const path = decodeURIComponent(new URL(request.url).pathname);
+    const prefix = Object.keys(folders).find((start) => path.startsWith(start))!;
+    const folder = folders[prefix]!;
+    const file = resolve(folder, path.slice(prefix.length));
+    if (!file.startsWith(folder + sep)) return new Response(null, { status: 404 });
+    return net.fetch(pathToFileURL(file).href).catch(() => new Response(null, { status: 404 }));
+  });
+}
+
+function createWindow(): BrowserWindow {
+  const window = new BrowserWindow({
+    width: 1100,
+    height: 780,
+    minWidth: 380,
+    minHeight: 520,
+    backgroundColor: "#15161b",
+    title: "Skinwalker",
+    webPreferences: { preload: join(app.getAppPath(), "dist/preload/index.cjs") },
+  });
+  window.webContents.on("will-navigate", (event) => event.preventDefault());
+  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.session.setPermissionRequestHandler((_, __, answer) => answer(false));
+  return window;
+}
+
+function menu(settings: Settings, characters: string[], chosen: string | undefined): Menu {
+  const open = (path: string) => () => void shell.openPath(path);
+  return Menu.buildFromTemplate([
+    {
+      label: "Skinwalker",
+      submenu: [
+        { label: "Edit approved commands", click: open(files.commands) },
+        { label: "Open data folder", click: open(data) },
+        { type: "separator" },
+        {
+          label: "Restart",
+          click: () => {
+            app.relaunch();
+            app.quit();
+          },
+        },
+        { role: "quit" },
+      ],
+    },
+    { role: "editMenu" },
+    {
+      label: "Character",
+      submenu: characters.map((name) => ({
+        label: name,
+        type: "radio" as const,
+        checked: name === chosen,
+        click: () => {
+          writeFileSync(files.settings, JSON.stringify({ ...settings, character: name }, null, 2));
+          app.relaunch();
+          app.quit();
+        },
+      })),
+    },
+    { role: "viewMenu" },
+  ]);
+}
