@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { blend } from "./blend";
 import { Face } from "./face";
 import { Gaze, turnInRootSpace } from "./gaze";
 import { LipSync } from "./lipsync";
@@ -54,7 +55,11 @@ class Character {
   readonly gaze: Gaze;
   readonly mixer: THREE.AnimationMixer;
   readonly size = new THREE.Box3();
+  /** What the body is moving towards. Null is the default pose. */
   action: THREE.AnimationAction | null = null;
+  fade = 0.3;
+  /** How much of each animation shows right now. */
+  readonly shares = new Map<THREE.AnimationAction, number>();
 
   private readonly morphs: { influences: number[]; base: number[]; indices: Map<string, number> }[] = [];
   private readonly turned: { node: THREE.Object3D; base: THREE.Quaternion }[];
@@ -113,6 +118,15 @@ class Character {
     for (const { influences, base } of this.morphs)
       for (let i = 0; i < base.length; i++) influences[i] = base[i]!;
 
+    blend(this.shares, this.action, dt / Math.max(this.fade, 1e-3));
+    for (const [action, share] of this.shares) {
+      action.setEffectiveWeight(share);
+      if (share > 0 || action === this.action) continue;
+      action.stop();
+      this.shares.delete(action);
+      // Copies are used once.
+      if (!this.pack.clips.includes(action.getClip())) this.mixer.uncacheClip(action.getClip());
+    }
     this.mixer.update(dt);
 
     for (const { node, base } of this.turned) base.copy(node.quaternion);
@@ -292,12 +306,21 @@ export class CharacterView {
     const character = this.loaded;
     const clip = character.pack.clips.find((c) => c.name === name);
     if (!clip) throw new Error(`Unknown animation "${name}". Available: ${this.clips.join(", ") || "none"}`);
-    const action = character.mixer.clipAction(clip);
+    character.fade = fade;
+    let action = character.mixer.clipAction(clip);
+    const showing = character.shares.has(action);
+    if (loop && showing) {
+      // Pick it up where it is. Starting over would make the body jump.
+      character.action = action;
+      return Promise.resolve();
+    }
+    // The last time is still fading out, so this time gets its own copy.
+    if (showing) action = character.mixer.clipAction(clip.clone());
     action.reset().setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
     action.clampWhenFinished = true;
-    action.setEffectiveTimeScale(speed).setEffectiveWeight(1);
-    if (character.action && character.action !== action) action.crossFadeFrom(character.action, fade, false);
-    else action.fadeIn(fade);
+    // It starts at nothing and comes in through the shares.
+    character.shares.set(action, 0);
+    action.setEffectiveTimeScale(speed).setEffectiveWeight(0);
     character.action = action.play();
     if (loop) return Promise.resolve();
     return new Promise((resolve) => {
@@ -312,8 +335,9 @@ export class CharacterView {
 
   /** Go back to the default pose. */
   stop(fade = 0.3): void {
-    this.character?.action?.fadeOut(fade);
-    if (this.character) this.character.action = null;
+    if (!this.character) return;
+    this.character.action = null;
+    this.character.fade = fade;
   }
 
   showProp(name: string, visible: boolean): void {

@@ -401,6 +401,8 @@ def export_glb(path, objects, animations):
         export_rest_position_armature=False, export_def_bones=False,
         export_animations=animations, export_animation_mode="ACTIONS",
         export_force_sampling=True, export_optimize_animation_size=True,
+        # A clip that starts on frame 1 would otherwise hold still for a frame on every loop.
+        export_anim_slide_to_zero=True,
     )
 
 

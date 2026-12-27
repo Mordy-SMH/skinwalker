@@ -1,11 +1,12 @@
+import type { Animations } from "./core/animations.ts";
 import type { Message, Model } from "./core/brain.ts";
 import type { Folder } from "./core/folders.ts";
-import type { Piece } from "./core/moods.ts";
+import type { Piece } from "./core/cues.ts";
 import type { Lists } from "./core/whitelist.ts";
 
 export interface State {
   /** Null when no character could be loaded. */
-  character: { name: string; url: string } | null;
+  character: { name: string; url: string; animations: Animations } | null;
   /** Anything the user has to fix, in words. */
   problems: string[];
   signedIn: boolean;

@@ -1,9 +1,10 @@
-import type { Piece } from "../core/moods.ts";
+import type { Piece } from "../core/cues.ts";
 
 /** How a character talks: what they say, their face and their mouth. */
 export interface Speaker {
   text(more: string): void;
   mood(name: string): void;
+  gesture(name: string): void;
   mouth(visemes: Record<string, number>): void;
 }
 
@@ -30,11 +31,11 @@ export class Speech {
     this.pieces.push(piece);
   }
 
-  /** Say everything that is left at once. */
+  /** Say everything that is left at once, without the gestures. */
   finish(): void {
     for (const piece of this.pieces.splice(0))
       if (piece.type === "text") this.speaker.text(piece.text);
-      else this.speaker.mood(piece.mood);
+      else if (piece.type === "mood") this.speaker.mood(piece.mood);
   }
 
   update(seconds: number): void {
@@ -45,11 +46,12 @@ export class Speech {
     let said = "";
     while (this.pieces.length) {
       const piece = this.pieces[0]!;
-      if (piece.type === "mood") {
-        // The words before a mood belong to the mood before it.
+      if (piece.type !== "text") {
+        // The words before a cue come before it on screen too.
         if (said) this.speaker.text(said);
         said = "";
-        this.speaker.mood(piece.mood);
+        if (piece.type === "mood") this.speaker.mood(piece.mood);
+        else this.speaker.gesture(piece.gesture);
       } else {
         const count = Math.min(Math.floor(this.spare), piece.text.length);
         said += piece.text.slice(0, count);

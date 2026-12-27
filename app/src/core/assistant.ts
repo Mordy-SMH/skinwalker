@@ -1,6 +1,6 @@
 import type { Brain } from "./brain.ts";
+import { CueReader, gestureTag, moodTag, type Piece } from "./cues.ts";
 import type { Memory } from "./memory.ts";
-import { MoodReader, type Piece } from "./moods.ts";
 import type { Tool, Toolbox, ToolResult } from "./tools.ts";
 
 export interface Character {
@@ -9,6 +9,8 @@ export interface Character {
   persona: string;
   /** The expressions their body can make. */
   moods: string[];
+  /** The gestures their body can make. */
+  gestures: string[];
 }
 
 /** Characters of chat before the brain starts afresh, and how many it then picks up from. */
@@ -47,13 +49,14 @@ export class Assistant {
     try {
       if (this.used > FULL) await this.begin();
       this.memory.add({ from: "user", text });
-      const moods = new MoodReader(this.character.moods, (piece) => {
+      const { moods, gestures } = this.character;
+      const cues = new CueReader(moods, gestures, (piece) => {
         if (piece.type === "text") reply += piece.text;
         show(piece);
       });
       const news = this.toolboxes.flatMap((box) => box.news?.() ?? []).map((one) => `<app>${one}</app>\n`);
-      await this.brain.reply(`<now>${this.now().toString()}</now>\n${news.join("")}${text}`, (chunk) => moods.push(chunk));
-      moods.end();
+      await this.brain.reply(`<now>${this.now().toString()}</now>\n${news.join("")}${text}`, (chunk) => cues.push(chunk));
+      cues.end();
     } catch (error) {
       // The brain may have lost its place, so the next message starts from what is on file.
       this.used = Infinity;
@@ -94,13 +97,16 @@ export class Assistant {
   }
 
   private instructions(): string {
-    const { name, persona, moods } = this.character;
+    const { name, persona, moods, gestures } = this.character;
     const { facts } = this.memory;
     return [
       persona,
       `You are ${name}, and you live on the user's Windows PC as a 3D character they can see. ` +
         "Talk like a person in the room: usually one to three short sentences, no headings, lists or stage directions.",
-      `Show feeling with your face. Start every reply with one of these tags, and add another where your mood changes: ${moods.map((mood) => `[${mood}]`).join(" ")}. The user sees the face, not the tag.`,
+      `Show feeling with your face. Start every reply with one of these tags, and add another where your mood changes: ${moods.map(moodTag).join(" ")}. The user sees the face, not the tag.`,
+      ...(gestures.length
+        ? [`You can also move: ${gestures.map(gestureTag).join(" ")}. Put the tag where the movement should start. Use one when it fits, never more than one in a reply, and often none.`]
+        : []),
       "You can act only through your tools. Never say you did something unless its tool said it worked, and never pretend to see what is on the PC.",
       ...this.toolboxes.flatMap((box) => box.about?.() ?? []),
       "Each message starts with the current time, and sometimes news from the app. Only mention the time when it matters.",
