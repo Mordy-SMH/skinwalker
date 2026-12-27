@@ -1,0 +1,51 @@
+:root {
+  color-scheme: dark;
+  font: 15px/1.4 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: 1fr 300px;
+  background: #1c1e24;
+  color: #e9eaee;
+}
+#stage {
+  min-width: 0;
+  overflow: hidden;
+  touch-action: none;
+  background: radial-gradient(circle at 50% 40%, #b9bdc9, #7f8494);
+}
+aside {
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 8px;
+}
+legend { padding: 0 0 6px; font-weight: 600; }
+.buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+button, select {
+  font: inherit;
+  color: inherit;
+  background: #2b2e37;
+  border: 1px solid #454956;
+  border-radius: 6px;
+  padding: 5px 10px;
+}
+button:hover, select:hover { background: #363a45; }
+button[aria-pressed="true"] { background: #e9eaee; color: #1c1e24; }
+:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+input[type="range"], input[type="file"] { width: 100%; }
+.empty, #status { margin: 0; color: #a9adba; }
+@media (max-width: 720px) {
+  body { grid-template: 55dvh 1fr / 1fr; }
+}
