@@ -1,6 +1,6 @@
 # Skinwalker app
 
-The main agent as a Windows app: a 3D character you chat with, who can use the commands you approve and nothing else.
+The main agent as a Windows app: a 3D character you chat with. They can talk, show moods and remember things. **They can't control your PC**: the app has no code that lets them open, run, read or change anything on it.
 
 > **Not yet run on a real Windows PC or with a real ChatGPT account.** It has been tested on Linux with a fake model.
 
@@ -22,19 +22,17 @@ You need [Node 22.12 or newer](https://nodejs.org) and a ChatGPT plan that inclu
 
 ```
 page (3D body, chat) ── main process ──┬── brain: ChatGPT through Codex, a separate program
-                                       ├── memory: files on your PC
-                                       └── command gate ── your PC
+                                       └── memory: files the app keeps
 ```
 
 | Part | Where | Rule it keeps |
 | --- | --- | --- |
 | Assistant | `src/core/assistant.ts` | Knows no model, character or Windows detail |
 | Brain | `src/core/brain.ts`, `src/main/codex.ts` | Returns text and asks for tools. Another model means another class with the same three methods |
-| Command gate | `src/core/gate.ts`, `src/core/commands.ts` | The only way to the PC. Checks every request against `commands.json` |
 | Memory | `src/core/memory.ts` | Owned by the app, so it outlives the brain |
 | Page | `src/page` | Shows the character. It can't run commands |
 
-A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. The gate and the memory are toolboxes, and sub-agents can be added as another one.
+A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. The memory is the only one. Don't add one that reaches the PC unless the user asked for that exact ability.
 
 ### Why Codex can't run commands
 
@@ -42,34 +40,9 @@ Codex is a coding agent, so it normally gives its model a shell and file editing
 
 Only a ChatGPT sign-in works. API keys on the PC are ignored, so nothing is billed to one.
 
-## Approved commands
-
-**Skinwalker > Edit approved commands** opens your list. Restart the app after changing it. A mistake anywhere in the file switches off every command until it is fixed.
-
-```json
-{
-  "name": "open_app",
-  "description": "Open an app on the PC.",
-  "approval": "run",
-  "values": { "app": { "choices": { "notepad": "C:\\Windows\\System32\\notepad.exe", "spotify": "spotify:" } } },
-  "open": "{app}"
-}
-```
-
-| Setting | Meaning |
-| --- | --- |
-| `approval` | `run` does it straight away. `ask` shows you a prompt every time. |
-| `values` | What may be filled in: `choices`, a whole number with `min` and `max`, or `{ "type": "url" }` for any https address. Free text is not possible. |
-| `open` | For anything with a window: a full path, an app link or a web address. |
-| `run` | For background programs: a list with the program's full path, then its arguments. No shell is involved. |
-
-Be careful with `url`: an address can carry information out, so keep it on `ask`.
-
-Every request, including refused ones, is written to `commands-log.jsonl`.
-
 ## Your data
 
-**Skinwalker > Open data folder** shows everything the app keeps: your command list and log, chats and remembered facts for each character, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
+**Skinwalker > Open data folder** shows everything the app keeps: chats and remembered facts for each character, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
 
 An optional `settings.json` there can set `character`, `charactersFolder`, `model` and `effort`. Leave `model` out to use your plan's default.
 
