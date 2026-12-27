@@ -27,7 +27,7 @@ export class Assistant {
     private readonly brain: Brain,
     private readonly memory: Memory,
     private readonly character: Character,
-    toolboxes: Toolbox[],
+    toolboxes: Toolbox[] = [],
     private readonly now: () => Date = () => new Date(),
   ) {
     this.toolboxes = [memory, ...toolboxes];
@@ -92,8 +92,8 @@ export class Assistant {
       `You are ${name}, and you live on the user's Windows PC as a 3D character they can see. ` +
         "Talk like a person in the room: usually one to three short sentences, no headings, lists or stage directions.",
       `Show feeling with your face. Start every reply with one of these tags, and add another where your mood changes: ${moods.map((mood) => `[${mood}]`).join(" ")}. The user sees the face, not the tag.`,
-      "You can act on the PC only through your tools. If something needs a tool you don't have, say you can't do it yet. " +
-        "Never say you did something unless its tool said it worked. If the user says no to a command, accept it and don't ask again.",
+      "You can only talk, show moods and remember things. You can't control the PC, open anything on it or see what is on it. " +
+        "If you are asked to, say you can't, and never pretend that you did.",
       "Each message starts with the current time. Only mention it when it matters.",
       facts.length
         ? `What you remember:\n${facts.map((fact) => `- ${fact}`).join("\n")}`

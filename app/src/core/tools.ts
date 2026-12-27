@@ -1,4 +1,4 @@
-/** Something the brain may ask for. This is all it ever gets to see of the PC. */
+/** Something the brain may ask for. It has no other abilities. */
 export interface Tool {
   name: string;
   description: string;
@@ -13,8 +13,8 @@ export interface ToolResult {
 }
 
 /**
- * A set of tools and the code that carries them out. The command gate and the
- * memory are toolboxes. Sub-agents can become another one.
+ * A set of tools and the code that carries them out. The memory is the only one.
+ * Never add one that reaches the PC unless the user asked for that exact ability.
  */
 export interface Toolbox {
   readonly tools: Tool[];
