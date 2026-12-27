@@ -1,0 +1,10 @@
+version: 2
+ethernets:
+  lan:
+    match: {macaddress: "08:00:27:77:00:03"}
+    set-name: lan
+    addresses: [10.77.0.2/24]
+    routes: [{to: default, via: 10.77.0.1}]
+    nameservers: {addresses: [10.77.0.1]}
+    accept-ra: false
+    link-local: []
