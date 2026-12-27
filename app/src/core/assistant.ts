@@ -1,0 +1,103 @@
+import type { Brain } from "./brain.ts";
+import type { Memory } from "./memory.ts";
+import { MoodReader, type Piece } from "./moods.ts";
+import type { Tool, Toolbox, ToolResult } from "./tools.ts";
+
+export interface Character {
+  name: string;
+  /** Who they are and how they talk. */
+  persona: string;
+  /** The expressions their body can make. */
+  moods: string[];
+}
+
+/** Characters of chat before the brain starts afresh, and how many it then picks up from. */
+const FULL = 60_000;
+const CARRIED_OVER = 20_000;
+
+/** Ties the parts together: brain, memory and toolboxes on one side, whoever shows the character on the other. */
+export class Assistant {
+  private used = Infinity;
+  private busy = false;
+  private readonly toolboxes: Toolbox[];
+  private readonly owners = new Map<string, Toolbox>();
+  private readonly tools: Tool[];
+
+  constructor(
+    private readonly brain: Brain,
+    private readonly memory: Memory,
+    private readonly character: Character,
+    toolboxes: Toolbox[],
+    private readonly now: () => Date = () => new Date(),
+  ) {
+    this.toolboxes = [memory, ...toolboxes];
+    this.tools = this.toolboxes.flatMap((box) => box.tools);
+    for (const box of this.toolboxes)
+      for (const { name } of box.tools) {
+        if (this.owners.has(name)) throw new Error(`Two tools are called "${name}".`);
+        this.owners.set(name, box);
+      }
+  }
+
+  /** Say something to the character. Their reply arrives through `show`, piece by piece. */
+  async say(text: string, show: (piece: Piece) => void): Promise<void> {
+    if (this.busy) throw new Error("The last reply isn't finished yet.");
+    this.busy = true;
+    let reply = "";
+    try {
+      if (this.used > FULL) await this.begin();
+      this.memory.add({ from: "user", text });
+      const moods = new MoodReader(this.character.moods, (piece) => {
+        if (piece.type === "text") reply += piece.text;
+        show(piece);
+      });
+      await this.brain.reply(`<now>${this.now().toString()}</now>\n${text}`, (chunk) => moods.push(chunk));
+      moods.end();
+    } catch (error) {
+      // The brain may have lost its place, so the next message starts from what is on file.
+      this.used = Infinity;
+      throw error;
+    } finally {
+      if (reply.trim()) this.memory.add({ from: "character", text: reply.trim() });
+      this.used += text.length + reply.length;
+      this.busy = false;
+    }
+  }
+
+  stop(): Promise<void> {
+    return this.brain.stop();
+  }
+
+  private async begin(): Promise<void> {
+    const history = this.memory.recent(CARRIED_OVER);
+    await this.brain.begin({
+      instructions: this.instructions(),
+      tools: this.tools,
+      history,
+      callTool: (name, args) => this.callTool(name, args),
+    });
+    this.used = history.reduce((sum, message) => sum + message.text.length, 0);
+  }
+
+  private async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
+    const box = this.owners.get(name);
+    return box ? box.call(name, args) : { ok: false, text: `There is no tool called ${name}.` };
+  }
+
+  private instructions(): string {
+    const { name, persona, moods } = this.character;
+    const { facts } = this.memory;
+    return [
+      persona,
+      `You are ${name}, and you live on the user's Windows PC as a 3D character they can see. ` +
+        "Talk like a person in the room: usually one to three short sentences, no headings, lists or stage directions.",
+      `Show feeling with your face. Start every reply with one of these tags, and add another where your mood changes: ${moods.map((mood) => `[${mood}]`).join(" ")}. The user sees the face, not the tag.`,
+      "You can act on the PC only through your tools. If something needs a tool you don't have, say you can't do it yet. " +
+        "Never say you did something unless its tool said it worked. If the user says no to a command, accept it and don't ask again.",
+      "Each message starts with the current time. Only mention it when it matters.",
+      facts.length
+        ? `What you remember:\n${facts.map((fact) => `- ${fact}`).join("\n")}`
+        : "You don't know the user yet. Remember what you learn about them.",
+    ].join("\n\n");
+  }
+}

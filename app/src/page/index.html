@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Skinwalker</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="stage" aria-hidden="true"></main>
+    <aside>
+      <div id="chat" role="log" aria-live="polite"></div>
+      <section id="sign-in" hidden>
+        <p>Sign in with ChatGPT to start talking. This uses your ChatGPT plan, never API credits.</p>
+        <button type="button">Sign in with ChatGPT</button>
+      </section>
+      <form id="say" hidden>
+        <textarea rows="1" aria-label="Message" autofocus></textarea>
+        <button type="submit">Send</button>
+      </form>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
