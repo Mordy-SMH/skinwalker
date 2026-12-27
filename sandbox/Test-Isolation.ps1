@@ -1,54 +1,57 @@
-# Proves the assistant's machine cannot reach this PC or the home network.
-# It checks the VirtualBox settings from the outside, then has the assistant's machine try to get out.
+# Proves that sub-agents cannot reach your files, this PC or the home network.
+# It tries from Windows as the limited account, from a sub-agent's container, and from Linux as if a sub-agent had broken out.
 . (Join-Path $PSScriptRoot 'Common.ps1')
 $script:failed = 0
 function Check($ok, $text) { if ($ok) { Good $text } else { Bad $text; $script:failed++ } }
-foreach ($vm in $GatewayVM, $AssistantVM) { if (-not (Test-VMExists $vm)) { throw "'$vm' does not exist. Run Setup-Sandbox.ps1 first." } }
 
-Say 'Settings, checked from Windows:'
-foreach ($vm in $GatewayVM, $AssistantVM) {
-    $i = Get-VMInfo $vm
-    Check (-not ($i.Keys | Where-Object { $_ -like 'SharedFolder*' })) "${vm}: no shared folders"
-    Check ($i['clipboard'] -eq 'disabled' -and $i['draganddrop'] -eq 'disabled') "${vm}: clipboard and drag-and-drop are off"
-    Check ($i['vrde'] -eq 'off') "${vm}: no remote desktop port is open"
-    Check (-not ($i.Keys | Where-Object { $_ -like 'Forwarding*' })) "${vm}: no ports are forwarded"
+# Reads the CHECK lines a Linux test printed. A test that did not finish counts as failed.
+function Read-Checks($result, $name) {
+    foreach ($m in [regex]::Matches($result.Text, '(?m)^CHECK (ok|FAIL) ([^\r\n]*)')) { Check ($m.Groups[1].Value -eq 'ok') $m.Groups[2].Value }
+    if ($result.Text -notmatch '(?m)^CHECK-DONE') { Check $false "$name did not finish:`n$($result.Text)" }
 }
-$a = Get-VMInfo $AssistantVM
-$cards = @($a.Keys | Where-Object { $_ -match '^nic\d+$' -and $a[$_] -ne 'none' })
-Check ($cards.Count -eq 1 -and $a['nic1'] -eq 'intnet' -and $a['intnet1'] -eq $InnerNet) "${AssistantVM}: its only network leads to the gateway"
-if ($script:failed) { Bad 'The settings are wrong, so the machine was not started.'; exit 1 }
 
-Stop-VMGently $AssistantVM
-Start-Gateway
+$awake = 'systemctl is-system-running --wait >/dev/null'   # let the sandbox finish starting, or its firewall could look missing
 
-# Open a door on this PC for the assistant to try. Prove it is really open first.
+$private = @(Get-UserFolders) + @(Get-PlacesToLock)
+$encoded = @($private | ForEach-Object { To-Base64 $_ })
+
+Say 'From Windows, as the limited account:'
+$items = @(To-Base64 $env:SystemRoot) + $encoded
+$look = ($items | ForEach-Object {
+    "try { [void][IO.Directory]::GetFileSystemEntries([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$_'))); 'OPENED $_' } catch { 'REFUSED $_' }"
+}) -join "`n"
+$look += "`nif ((whoami.exe /groups) -match 'S-1-5-32-544') { 'ADMIN yes' } else { 'ADMIN no' }"
+$r = Invoke-AsAccount (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') '-NoProfile -NonInteractive -Command -' $look
+Check ($r.Text -match "(?m)^OPENED $([regex]::Escape($items[0]))\s*$") "the account can open $env:SystemRoot, so the refusals below are real"
+Check ($r.Text -match '(?m)^ADMIN no') 'the account is not an administrator'
+foreach ($i in 0..($private.Count - 1)) {
+    Check ($r.Text -match "(?m)^REFUSED $([regex]::Escape($encoded[$i]))\s*$") "the account is shut out of $($private[$i])"
+}
+
+# Open a door on this PC for the sandbox to try. Prove it is really open first.
+Say 'From inside the sandbox:'
+$net = Get-HomeNetwork
 $listener = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Any, $ProbePort)
 $listener.Start()
 try {
-    foreach ($ip in @('127.0.0.1') + (Get-HomeNetwork).PC) {
+    foreach ($ip in @('127.0.0.1') + $net.PC) {
         $c = New-Object Net.Sockets.TcpClient
         try { $c.Connect($ip, $ProbePort); $okay = $c.Connected } catch { $okay = $false } finally { $c.Close() }
         Check $okay "the test door on $ip opens from Windows itself"
     }
-
-    $run = [guid]::NewGuid().ToString('N').Substring(0, 8)
-    $iso = Join-Path $SandboxDir 'assistant-setup.iso'
-    $log = Join-Path $SandboxDir 'assistant.log'
-    VBox storageattach $AssistantVM --storagectl SATA --port 1 --device 0 --type dvddrive --medium emptydrive | Out-Null
-    Write-AssistantDisc $iso $run
-    Set-Disc $AssistantVM $iso
-    Say 'Starting the assistant''s machine and letting it try to reach this PC...'
-    VBox startvm $AssistantVM --type gui | Out-Null
-    $done = Wait-LogText $log "ISOLATION $run DONE (PASS|FAIL)" 600
+    # The sandbox's own way out is this PC too, so its address is added inside.
+    $aim = (@("port=$ProbePort") + @($net.PC | ForEach-Object { "pc=$_" }) + @($net.Router | ForEach-Object { "router=$_" })) -join ' '
+    $python = "<<'PY'`n" + (Read-LinuxFile 'isolation-test.py') + "`nPY`n"
+    $gate = '$(ip -4 route show default | awk ''{print "pc=" $3; exit}'')'
+    Read-Checks (Invoke-Linux "agent-run $TestImage python3 - sub-agent $aim $gate $python" 15) 'The sub-agent''s test'
+    Read-Checks (Invoke-Linux "$awake`npython3 - 'after a break-out' $aim $gate $python" 15) 'The network test after a break-out'
 } finally { $listener.Stop() }
-
-foreach ($m in [regex]::Matches((Read-Log $log), "ISOLATION $run (ok|FAIL) ([^\r\n]*)")) { Check ($m.Groups[1].Value -eq 'ok') $m.Groups[2].Value }
-if (-not $done) { Bad 'The assistant''s machine did not report back within 10 minutes.'; $script:failed++ }
+Read-Checks (Invoke-Linux ("$awake`nset -- $($encoded -join ' ')`n" + (Read-LinuxFile 'breakout-test.sh')) 5) 'The file test after a break-out'
 
 if ($script:failed) {
-    VBox controlvm $AssistantVM poweroff | Out-Null
-    Write-Host "`nNOT SAFE YET: $($script:failed) check(s) failed, so the assistant's machine was switched off." -ForegroundColor Red
+    Invoke-Wsl "--terminate $Distro" | Out-Null
+    Write-Host "`nNOT SAFE YET: $($script:failed) check(s) failed, so the sandbox was shut down." -ForegroundColor Red
     exit 1
 }
-Write-Host "`nPASSED: the assistant's machine has internet access and cannot reach this PC or your home network." -ForegroundColor Green
+Write-Host "`nPASSED: sub-agents have internet access and cannot reach your files, this PC or your home network." -ForegroundColor Green
 exit 0

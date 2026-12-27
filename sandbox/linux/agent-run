@@ -1,0 +1,46 @@
+#!/bin/bash
+# Starts one sub-agent in a container that is thrown away afterwards.
+#   agent-run [--gpu] IMAGE COMMAND...
+# Inside, the command is root and can install and run anything. Outside, that root is an ordinary, powerless user.
+set -euo pipefail
+reserve_mib=2048   # graphics memory kept free for Ellen's 3D body and Windows
+gpu=
+if [ "${1:-}" = --gpu ]; then gpu=1; shift; fi
+[ $# -ge 1 ] || { echo 'usage: agent-run [--gpu] IMAGE COMMAND...' >&2; exit 2; }
+
+# Docker may still be starting if the sandbox has only just woken up.
+for _ in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
+
+name="agent-$(tr -d - < /proc/sys/kernel/random/uuid | cut -c1-12)"
+mem_mb=$(( $(awk '/^MemTotal/ {print $2}' /proc/meminfo) / 2048 ))
+cpus=$(( ($(nproc) + 1) / 2 ))
+options=(--rm --interactive --init --name "$name" --hostname agent --network agents
+    --security-opt no-new-privileges --cap-drop NET_RAW --cap-drop MKNOD
+    --pids-limit 2048 --memory "${mem_mb}m" --memory-swap "${mem_mb}m" --cpus "$cpus")
+
+if [ -z "$gpu" ]; then exec docker run "${options[@]}" "$@"; fi
+
+smi=$(command -v nvidia-smi || echo /usr/lib/wsl/lib/nvidia-smi)
+free_mib() { "$smi" --query-gpu=memory.free --format=csv,noheader,nounits | head -n1 | tr -dc 0-9; }
+
+exec 9> /run/ellen-gpu.lock
+flock -n 9 || { echo 'Waiting for another sub-agent to finish with the graphics card...' >&2; flock 9; }
+free=$(free_mib) || free=
+[ -n "$free" ] || { echo 'Cannot read the graphics card.' >&2; exit 1; }
+[ "$free" -gt "$reserve_mib" ] || { echo "Only $free MiB of graphics memory is free, and $reserve_mib MiB is kept for Ellen." >&2; exit 1; }
+
+# There is no hard limit per container on this card, so stop the job if it eats into the reserve.
+watch_memory() {
+    while sleep 2; do
+        free=$(free_mib) || continue
+        if [ -n "$free" ] && [ "$free" -lt "$reserve_mib" ]; then
+            echo "Stopped: the job left only $free MiB of graphics memory, and $reserve_mib MiB is kept for Ellen." >&2
+            docker kill "$name" >/dev/null 2>&1 || true
+            return
+        fi
+    done
+}
+watch_memory 9>&- </dev/null &
+watcher=$!
+trap 'kill "$watcher" 2>/dev/null || true; docker kill "$name" >/dev/null 2>&1 || true' EXIT
+docker run "${options[@]}" --gpus all -e "ELLEN_GPU_BUDGET_MIB=$((free - reserve_mib))" "$@" 9>&-

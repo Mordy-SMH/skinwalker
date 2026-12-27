@@ -1,0 +1,11 @@
+[Unit]
+Description=Ellen sandbox firewall
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/ellen/firewall.nft
+
+[Install]
+WantedBy=multi-user.target
