@@ -65,6 +65,11 @@ export class Assistant {
     }
   }
 
+  /** Start the next message in a new conversation that picks up from memory, such as after changing model. */
+  refresh(): void {
+    this.used = Infinity;
+  }
+
   stop(): Promise<void> {
     return this.brain.stop();
   }

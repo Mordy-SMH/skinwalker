@@ -3,15 +3,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { BrainError, type Brain, type Session } from "../core/brain.ts";
+import { BrainError, type Brain, type Model, type Session } from "../core/brain.ts";
 
 export interface CodexOptions {
   /** Where Codex keeps the ChatGPT sign-in. Separate from any Codex the user has already. */
   folder: string;
   openBrowser(url: string): void;
-  /** Leave out for the plan's default model. */
-  model?: string;
-  effort?: string;
   /** Extra lines for config.toml, and a model provider defined there. The tests use these. */
   config?: string;
   provider?: string;
@@ -38,6 +35,9 @@ const PACKAGES: Record<string, [name: string, target: string]> = {
   "darwin-arm64": ["@openai/codex-darwin-arm64", "aarch64-apple-darwin"],
 };
 
+/** These are ways for Codex to run long coding jobs, not levels of thinking. */
+const WORK_MODES = ["ultra", "persistent"];
+
 function program(): string {
   const found = PACKAGES[`${process.platform}-${process.arch}`];
   if (!found) throw new BrainError("Codex doesn't support this kind of PC.");
@@ -56,6 +56,8 @@ function program(): string {
  * session's tools and nothing else. test/codex.test.ts holds Codex to that.
  */
 export class CodexBrain implements Brain {
+  private model: string | undefined;
+  private effort: string | undefined;
   private child: ChildProcess | null = null;
   private ready: Promise<void> | null = null;
   private lastId = 0;
@@ -80,6 +82,32 @@ export class CodexBrain implements Brain {
     await done;
   }
 
+  /** The models Codex offers for this sign-in. */
+  async models(): Promise<Model[]> {
+    const models: Model[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: Json = await this.request("model/list", { cursor });
+      for (const { model, displayName, supportedReasoningEfforts, defaultReasoningEffort, isDefault, hidden } of page.data)
+        if (!hidden)
+          models.push({
+            id: model,
+            name: displayName,
+            efforts: supportedReasoningEfforts.map((one: Json) => one.reasoningEffort).filter((one: string) => !WORK_MODES.includes(one)),
+            defaultEffort: defaultReasoningEffort,
+            isDefault,
+          });
+      cursor = page.nextCursor;
+    } while (cursor);
+    return models;
+  }
+
+  /** Use another model from the next conversation on. Leave both out for the plan's default. */
+  use(model?: string, effort?: string): void {
+    this.model = model;
+    this.effort = effort;
+  }
+
   async begin(session: Session): Promise<void> {
     this.thread = null;
     this.session = session;
@@ -98,7 +126,7 @@ export class CodexBrain implements Brain {
         description,
         inputSchema: parameters,
       })),
-      ...(this.options.model && { model: this.options.model }),
+      ...(this.model && { model: this.model }),
       ...(this.options.provider && { modelProvider: this.options.provider }),
     });
     if (started.isolatedDynamicTools !== true)
@@ -124,7 +152,7 @@ export class CodexBrain implements Brain {
       await this.request("turn/start", {
         threadId: this.thread,
         input: [{ type: "text", text, text_elements: [] }],
-        ...(this.options.effort && { effort: this.options.effort }),
+        ...(this.effort && { effort: this.effort }),
       });
       await over;
     } finally {
@@ -170,7 +198,9 @@ export class CodexBrain implements Brain {
     const { folder, config = "" } = this.options;
     mkdirSync(folder, { recursive: true });
     // "auto" keeps the sign-in in the Windows credential store when it can.
-    writeFileSync(join(folder, "config.toml"), `cli_auth_credentials_store = "auto"\n${config}`);
+    // Codex would also download plugins in the background, which nothing here can use.
+    const features = "[features]\nplugins = false\nremote_plugin = false\napps = false";
+    writeFileSync(join(folder, "config.toml"), `cli_auth_credentials_store = "auto"\n${features}\n${config}`);
 
     const env: NodeJS.ProcessEnv = { ...process.env, CODEX_HOME: folder };
     // Plan only: a key lying around on the PC must never be billed.
@@ -260,6 +290,8 @@ function explain(error: { message: string; codexErrorInfo: unknown } | null): Br
       return new BrainError(`Your ChatGPT plan's limit is used up for now. ${error.message}`);
     case "unauthorized":
       return new BrainError("ChatGPT signed you out. Restart the app and sign in again.");
+    case "modelNotFound":
+      return new BrainError("Your ChatGPT plan can't use this model. Pick another one below.");
     default:
       return new BrainError(error?.message ?? "ChatGPT didn't answer.");
   }

@@ -106,6 +106,14 @@ describe("assistant", () => {
     expect(begin.mock.calls[0]![0].tools.map((tool) => tool.name)).toEqual(["remember", "forget"]);
   });
 
+  test("a refresh keeps the chat", async () => {
+    const { assistant, begin } = setUp((_, say) => say("Hi."));
+    await assistant.say("one", () => {});
+    assistant.refresh();
+    await assistant.say("two", () => {});
+    expect(begin.mock.calls[1]![0].history.map((message) => message.text)).toEqual(["one", "Hi."]);
+  });
+
   test("an unknown tool is refused", async () => {
     const { assistant } = setUp(async (session) => {
       expect((await session.callTool("exec_command", {})).ok).toBe(false);
