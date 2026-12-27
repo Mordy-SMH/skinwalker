@@ -44,6 +44,12 @@ Codex is a coding agent, so it normally gives its model a shell and file editing
 
 Only a ChatGPT sign-in works. API keys on the PC are ignored, so nothing is billed to one.
 
+## Models
+
+The two menus under the message box pick the model and how hard it thinks. The list comes from Codex each time the app starts. Until you choose, your plan's default is used. If the plan can't use a model on the list, the next reply says so.
+
+Changing model keeps the chat and memory: the next message starts a new conversation that is given the latest part of the chat. Codex's `ultra` and `persistent` levels are left out, because they are for long coding jobs.
+
 ## What the character can access
 
 Press **Access** in the app to see and change both lists.
@@ -64,7 +70,7 @@ Requests, runs, file access and refusals are written to `access-log.jsonl`.
 
 Press **Alt** to show the menu. **Skinwalker > Open data folder** shows everything the app keeps: both access lists and the log, chats and remembered facts for each character, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
 
-An optional `settings.json` there can set `character`, `charactersFolder`, `model` and `effort`. Leave `model` out to use your plan's default.
+An optional `settings.json` there can set `charactersFolder`. It also holds your choice of character, model and effort.
 
 ## Characters
 

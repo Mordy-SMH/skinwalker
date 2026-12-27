@@ -6,29 +6,31 @@ import type { Session } from "../src/core/brain.ts";
 import { CodexBrain } from "../src/main/codex.ts";
 import { fakeModel, toolsIn, type Step } from "./fake-model.ts";
 
+const session: Session = {
+  instructions: "You are Pip.",
+  tools: [{ name: "open_app", description: "Open an app.", parameters: { type: "object", properties: {} } }],
+  history: [],
+  callTool: async () => ({ ok: true, text: "Opened." }),
+};
+
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const undo of cleanup.splice(0)) await undo();
 });
 
-async function setUp(steps: Step[], session: Partial<Session> = {}, name?: string) {
+async function setUp(steps: Step[], changes: Partial<Session> = {}, name?: string) {
   const model = await fakeModel(steps);
   // Codex refuses to run from the system's temporary folder.
   const folder = mkdtempSync(join(homedir(), ".skinwalker-test-"));
-  const brain = new CodexBrain({ folder, model: name, config: model.config, provider: "fake", openBrowser: () => {} });
+  const brain = new CodexBrain({ folder, config: model.config, provider: "fake", openBrowser: () => {} });
   cleanup.push(async () => {
     await brain.close();
     model.close();
     rmSync(folder, { recursive: true, force: true });
   });
+  brain.use(name);
   const callTool = vi.fn(async () => ({ ok: true, text: "Opened." }));
-  await brain.begin({
-    instructions: "You are Pip.",
-    tools: [{ name: "open_app", description: "Open an app.", parameters: { type: "object", properties: {} } }],
-    history: [],
-    callTool,
-    ...session,
-  });
+  await brain.begin({ ...session, callTool, ...changes });
   let text = "";
   const reply = (message: string) => brain.reply(message, (more) => (text += more));
   return { model, folder, brain, callTool, reply, text: () => text };
@@ -75,6 +77,23 @@ test.each(models)("a model that asks for Codex's own tools anyway gets nothing (
   expect(callTool).not.toHaveBeenCalled();
   expect(existsSync(join(folder, file))).toBe(false);
 });
+
+test("every model and effort on offer gets our tools and nothing else", async () => {
+  const { model, brain, reply } = await setUp([]);
+  const offered = await brain.models();
+  expect(offered.filter((one) => one.isDefault)).toHaveLength(1);
+  for (const { id, efforts, defaultEffort } of offered) {
+    expect(efforts).toContain(defaultEffort);
+    for (const effort of efforts) {
+      brain.use(id, effort);
+      await brain.begin({ ...session, history: [] });
+      await reply("hi");
+      const sent = model.requests.at(-1);
+      expect([sent.model, sent.reasoning.effort]).toEqual([id, effort]);
+      expect(toolsIn(sent).map((tool) => tool.replace("functions.", ""))).toEqual(["open_app"]);
+    }
+  }
+}, 60_000);
 
 test.each([{}, { namespace: "functions" }])("tool calls reach the session and their results reach the model (%o)", async (as) => {
   const { model, callTool, reply, text } = await setUp([

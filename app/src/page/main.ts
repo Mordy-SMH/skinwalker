@@ -1,6 +1,7 @@
 import { CharacterView } from "../../../character-renderer/src";
 import type { Bridge } from "../bridge.ts";
 import { showAccess } from "./access.ts";
+import { showModels } from "./models.ts";
 import { Speech } from "./speech.ts";
 
 declare global {
@@ -85,6 +86,7 @@ signIn.querySelector("button")!.onclick = async () => {
   signIn.hidden = true;
   form.hidden = false;
   input.focus();
+  void showModels();
 };
 
 const state = await skinwalker.state();
@@ -96,6 +98,7 @@ if (state.character) {
   input.placeholder = `Talk to ${state.character.name}`;
   signIn.hidden = state.signedIn;
   form.hidden = !state.signedIn;
+  if (state.signedIn) void showModels();
   try {
     hasBody = await view.load(state.character.url);
     document.body.dataset.ready = "";

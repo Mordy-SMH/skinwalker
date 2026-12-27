@@ -1,11 +1,12 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, shell } from "electron";
-import type { Access, State } from "../bridge.ts";
+import type { Access, Models, State } from "../bridge.ts";
 import { Assistant, type Character } from "../core/assistant.ts";
 import { Folders } from "../core/folders.ts";
 import { Memory } from "../core/memory.ts";
+import { save } from "../core/save.ts";
 import { Whitelist } from "../core/whitelist.ts";
 import { carryOut } from "./actions.ts";
 import { listCharacters, readCharacter } from "./characters.ts";
@@ -77,8 +78,6 @@ async function start(): Promise<void> {
   const brain = new CodexBrain({
     folder: join(data, "codex"),
     openBrowser: (url) => void shell.openExternal(url),
-    model: settings.model,
-    effort: settings.effort,
     config: process.env.SKINWALKER_CODEX_CONFIG,
     provider: process.env.SKINWALKER_CODEX_PROVIDER,
   });
@@ -133,6 +132,23 @@ async function start(): Promise<void> {
     return attempt(() => folders.setWrite(path, write === true));
   });
   handle("removeFolder", (path) => attempt(() => folders.remove(String(path))));
+  /** Pick what the user chose if it is still offered, and the plan's default otherwise. */
+  const models = async (): Promise<Models | null> => {
+    const list = await brain.models().catch(() => []);
+    const model = list.find((one) => one.id === settings.model) ?? list.find((one) => one.isDefault) ?? list[0];
+    if (!model) return null;
+    const effort = model.efforts.find((one) => one === settings.effort) ?? model.defaultEffort;
+    brain.use(model.id, effort);
+    return { list, model: model.id, effort };
+  };
+  handle("models", models);
+  handle("useModel", async (choice) => {
+    const { model, effort } = choice as { model: string; effort: string };
+    Object.assign(settings, { model: String(model), effort: String(effort) });
+    save(settingsFile, settings);
+    assistant?.refresh();
+    return models();
+  });
   handle("stop", () => assistant?.stop());
 
   Menu.setApplicationMenu(menu(settings, characters, chosen));
@@ -213,7 +229,7 @@ function menu(settings: Settings, characters: string[], chosen: string | undefin
         type: "radio" as const,
         checked: name === chosen,
         click: () => {
-          writeFileSync(settingsFile, JSON.stringify({ ...settings, character: name }, null, 2));
+          save(settingsFile, { ...settings, character: name });
           app.relaunch();
           app.quit();
         },

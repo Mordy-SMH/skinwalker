@@ -23,5 +23,15 @@ export interface Brain {
   stop(): Promise<void>;
 }
 
+/** A model the user can pick, and how hard it may think. */
+export interface Model {
+  id: string;
+  name: string;
+  efforts: string[];
+  defaultEffort: string;
+  /** What the user's plan picks by itself. */
+  isDefault: boolean;
+}
+
 /** An error whose message is written for the user. */
 export class BrainError extends Error {}
