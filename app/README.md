@@ -76,6 +76,48 @@ An optional `settings.json` there can set `charactersFolder`. It also holds your
 
 Press **Alt** to show the menu, then switch under **Character**. Besides the renderer's files, a pack can hold `persona.md`, which says who the character is and how they talk. The names under `expressions` in `profile.json` become the moods they can show.
 
+### Animations
+
+The app only announces **triggers**. The character's `profile.json` says which animation goes with each, so no animation names are in the app's code. Export animations as the [renderer's README](../character-renderer/README.md#add-animations) describes, then map them:
+
+```json
+"animations": {
+  "states": { "idle": "idle", "quiet": "nodding_off" },
+  "moments": { "message_sent": ["nod", "sigh", null], "touched:head": "annoyed" },
+  "gestures": { "wave": ["wave_small", "wave_big"] }
+}
+```
+
+Each trigger takes one animation or a list. The app picks from a list at random, never the same animation twice in a row, and `null` in a list means "stay as you are". A trigger that isn't mapped does nothing, and animations the pack doesn't have are skipped. If a trigger's name is misspelled, the chat says so when the app starts.
+
+**States** repeat for as long as they last. One that isn't mapped uses `idle`.
+
+| State | When |
+| --- | --- |
+| `idle` | Nothing is going on |
+| `quiet` | Nothing has happened for three minutes |
+| `typing` | You are writing a message |
+| `thinking` | They are working on a reply |
+| `talking` | Their words are appearing |
+
+**Moments** play once, then the current state carries on.
+
+| Moment | When |
+| --- | --- |
+| `opened` | The app opened and they appeared |
+| `message_sent` | You sent a message |
+| `reply_started`, `reply_finished` | Their first and last words appeared |
+| `touched` | You clicked them. `touched:head` is for one of the profile's `regions`, and comes before `touched` |
+| `request_waiting` | They asked for a new command |
+| `request_approved`, `request_declined` | You answered that request |
+| `problem` | A reply failed |
+
+**Gestures** are what the character can do on purpose while they talk. You choose the names, from letters, digits and underscores. The model sees only those names, so make them say what the movement is.
+
+A state's animation should end where it starts. The others should start and end in the first pose of `idle`.
+
+To add a trigger, add its name to `src/core/animations.ts` and announce it in `src/page/main.ts` with `body.moment(...)`.
+
 ## Check changes
 
 ```sh

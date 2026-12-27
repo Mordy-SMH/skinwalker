@@ -3,13 +3,13 @@ import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, shell } from "electron";
 import type { Access, Models, State } from "../bridge.ts";
-import { Assistant, type Character } from "../core/assistant.ts";
+import { Assistant } from "../core/assistant.ts";
 import { Folders } from "../core/folders.ts";
 import { Memory } from "../core/memory.ts";
 import { save } from "../core/save.ts";
 import { Whitelist } from "../core/whitelist.ts";
 import { carryOut } from "./actions.ts";
-import { listCharacters, readCharacter } from "./characters.ts";
+import { listCharacters, readCharacter, type Pack } from "./characters.ts";
 import { CodexBrain } from "./codex.ts";
 
 /** settings.json. Every entry is optional. */
@@ -50,10 +50,12 @@ async function start(): Promise<void> {
   });
   app.on("window-all-closed", () => app.quit());
 
-  let character: Character | null = null;
+  let pack: Pack | null = null;
   if (!chosen) problems.push(`There is no character yet. Put a character's folder in ${charactersFolder}, then restart.`);
   else if (!characters.includes(chosen)) problems.push(`There is no character called "${chosen}" in ${charactersFolder}.`);
-  else character = readCharacter(join(charactersFolder, chosen));
+  else pack = readCharacter(join(charactersFolder, chosen));
+  if (pack) problems.push(...pack.problems);
+  const character = pack?.character;
 
   const name = character?.name ?? "The assistant";
   const record = (entry: object) =>
@@ -99,7 +101,7 @@ async function start(): Promise<void> {
       found.push((error as Error).message);
     }
     return {
-      character: character && { name, url: `${PAGE}/characters/${encodeURIComponent(chosen!)}/` },
+      character: pack && { name, url: `${PAGE}/characters/${encodeURIComponent(chosen!)}/`, animations: pack.animations },
       problems: found,
       signedIn,
       access: access(),

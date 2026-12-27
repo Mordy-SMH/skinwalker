@@ -1,7 +1,9 @@
 import { CharacterView } from "../../../character-renderer/src";
 import type { Bridge } from "../bridge.ts";
+import { requestMoment } from "../core/animations.ts";
 import { showAccess } from "./access.ts";
 import { showModels } from "./models.ts";
+import { Body, type Activity } from "./body.ts";
 import { Speech } from "./speech.ts";
 
 declare global {
@@ -20,7 +22,8 @@ const signIn = $("#sign-in");
 
 const view = new CharacterView($("#stage"), { framing: "standing" });
 view.lookAt("pointer");
-let hasBody = false;
+/** Null until a body has loaded. */
+let body: Body | null = null;
 
 function bubble(kind: "user" | "character" | "problem", text = ""): HTMLParagraphElement {
   const line = document.createElement("p");
@@ -41,22 +44,52 @@ const speech = new Speech({
     line.textContent = (line.textContent + more).trimStart();
     chat.scrollTop = chat.scrollHeight;
   },
-  mood: (name) => hasBody && view.setExpression(name),
-  mouth: (visemes) => hasBody && view.setVisemes(visemes),
+  mood: (name) => body && view.setExpression(name),
+  gesture: (name) => body?.gesture(name),
+  mouth: (visemes) => body && view.setVisemes(visemes),
 });
 skinwalker.onPiece((piece) => speech.add(piece));
 
+let waiting = false;
+let typedAt = -Infinity;
+let talkedAt = -Infinity;
+let reply: "none" | "coming" | "started" = "none";
+input.oninput = () => (typedAt = performance.now());
+
+function activity(now: number): Activity {
+  // Words can arrive in bursts. A short gap isn't a pause to think.
+  if (now - talkedAt < 700) return "talking";
+  if (waiting) return "thinking";
+  return input.value && now - typedAt < 5000 ? "typing" : "idle";
+}
+
+/** Notice when a reply starts and ends. */
+function followReply(now: number): void {
+  if (speech.talking) talkedAt = now;
+  if (reply === "coming" && speech.talking) {
+    reply = "started";
+    body?.moment("reply_started");
+  } else if (reply === "started" && !waiting && !speech.talking) {
+    reply = "none";
+    body?.moment("reply_finished");
+  }
+}
+
 let last = performance.now();
 requestAnimationFrame(function frame(now) {
-  speech.update((now - last) / 1000);
+  const seconds = (now - last) / 1000;
+  followReply(now);
+  speech.update(seconds);
+  body?.update(activity(now), seconds);
   last = now;
   requestAnimationFrame(frame);
 });
 
-let waiting = false;
 form.onsubmit = async (event) => {
   event.preventDefault();
   if (waiting) {
+    // Cut short, so there is no end of a reply to notice.
+    reply = "none";
     speech.finish();
     return void skinwalker.stop();
   }
@@ -67,6 +100,8 @@ form.onsubmit = async (event) => {
   bubble("user", text);
   line = bubble("character");
   waiting = true;
+  reply = "coming";
+  body?.moment("message_sent");
   send.textContent = "Stop";
   const problem = await skinwalker.say(text);
   waiting = false;
@@ -76,7 +111,11 @@ form.onsubmit = async (event) => {
     line.remove();
     line = null;
   }
-  if (problem) bubble("problem", problem);
+  if (problem) {
+    reply = "none";
+    bubble("problem", problem);
+    body?.moment("problem");
+  }
 };
 input.onkeydown = (event) => {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
@@ -95,6 +134,12 @@ signIn.querySelector("button")!.onclick = async () => {
 
 const state = await skinwalker.state();
 showAccess(state.access, state.character?.name ?? "The assistant");
+let access = state.access;
+skinwalker.onAccess((changed) => {
+  const moment = requestMoment(access, changed);
+  access = changed;
+  if (moment) body?.moment(moment);
+});
 for (const { from, text } of state.history) bubble(from, text);
 for (const problem of state.problems) bubble("problem", problem);
 if (state.character) {
@@ -104,7 +149,11 @@ if (state.character) {
   form.hidden = !state.signedIn;
   if (state.signedIn) void showModels();
   try {
-    hasBody = await view.load(state.character.url);
+    if (await view.load(state.character.url)) {
+      body = new Body(view, state.character.animations);
+      view.on("touch", ({ region }) => body?.moment("touched", region));
+      body.moment("opened");
+    }
     document.body.dataset.ready = "";
   } catch (error) {
     bubble("problem", `The 3D body didn't load. ${(error as Error).message}`);
