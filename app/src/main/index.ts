@@ -82,7 +82,7 @@ async function start(): Promise<void> {
     config: process.env.SKINWALKER_CODEX_CONFIG,
     provider: process.env.SKINWALKER_CODEX_PROVIDER,
   });
-  app.on("will-quit", () => brain.close());
+  app.on("will-quit", () => void brain.close());
   const memory = new Memory(join(data, "memory", chosen ?? "nobody"));
   const assistant = character && new Assistant(brain, memory, character, [whitelist, folders]);
 

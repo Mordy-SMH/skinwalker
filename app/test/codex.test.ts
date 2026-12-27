@@ -6,21 +6,20 @@ import type { Session } from "../src/core/brain.ts";
 import { CodexBrain } from "../src/main/codex.ts";
 import { fakeModel, toolsIn, type Step } from "./fake-model.ts";
 
-// The first start of Codex, a large program, can be slow on a PC that has just booted.
-vi.setConfig({ testTimeout: 30_000 });
-
-const cleanup: (() => void)[] = [];
-afterEach(() => cleanup.splice(0).forEach((undo) => undo()));
+const cleanup: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const undo of cleanup.splice(0)) await undo();
+});
 
 async function setUp(steps: Step[], session: Partial<Session> = {}, name?: string) {
   const model = await fakeModel(steps);
   // Codex refuses to run from the system's temporary folder.
   const folder = mkdtempSync(join(homedir(), ".skinwalker-test-"));
   const brain = new CodexBrain({ folder, model: name, config: model.config, provider: "fake", openBrowser: () => {} });
-  cleanup.push(() => {
-    brain.close();
+  cleanup.push(async () => {
+    await brain.close();
     model.close();
-    rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    rmSync(folder, { recursive: true, force: true });
   });
   const callTool = vi.fn(async () => ({ ok: true, text: "Opened." }));
   await brain.begin({
