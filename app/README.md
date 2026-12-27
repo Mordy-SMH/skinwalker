@@ -1,6 +1,6 @@
 # Skinwalker app
 
-The main agent as a Windows app: a 3D character you chat with. They can talk, show moods and remember things. **They can't control your PC**: the app has no code that lets them open, run, read or change anything on it.
+The main agent as a Windows app: a 3D character you chat with. They can reach nothing on your PC until you say so: the lists of commands and folders both start empty, and only you can add to them.
 
 > **Not yet run on a real Windows PC or with a real ChatGPT account.** It has been tested on Linux with a fake model.
 
@@ -22,7 +22,9 @@ You need [Node 22.12 or newer](https://nodejs.org) and a ChatGPT plan that inclu
 
 ```
 page (3D body, chat) ── main process ──┬── brain: ChatGPT through Codex, a separate program
-                                       └── memory: files the app keeps
+                                       ├── memory: files the app keeps
+                                       ├── command whitelist ── programs and links you approved
+                                       └── folder list ── files in folders you opened
 ```
 
 | Part | Where | Rule it keeps |
@@ -30,9 +32,11 @@ page (3D body, chat) ── main process ──┬── brain: ChatGPT through 
 | Assistant | `src/core/assistant.ts` | Knows no model, character or Windows detail |
 | Brain | `src/core/brain.ts`, `src/main/codex.ts` | Returns text and asks for tools. Another model means another class with the same three methods |
 | Memory | `src/core/memory.ts` | Owned by the app, so it outlives the brain |
+| Commands | `src/core/whitelist.ts` | Runs only what you approved, exactly as you approved it |
+| Folders | `src/core/folders.ts` | Opens only files inside the folders you picked |
 | Page | `src/page` | Shows the character. It can't run commands |
 
-A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. The memory is the only one. Don't add one that reaches the PC unless the user asked for that exact ability.
+A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. Memory, commands and folders are toolboxes, and sub-agents can become another one.
 
 ### Why Codex can't run commands
 
@@ -40,9 +44,25 @@ Codex is a coding agent, so it normally gives its model a shell and file editing
 
 Only a ChatGPT sign-in works. API keys on the PC are ignored, so nothing is billed to one.
 
+## What the character can access
+
+Press **Access** in the app to see and change both lists.
+
+**Commands.** When the character needs something new, they file a request, and you add it or decline it there. A yes in chat doesn't count. A request is one exact command: a program's full path with its arguments, or a link. Nothing can be filled in later, and nothing runs through a shell. Approving only adds it to the list.
+
+**Folders.** You pick them, and they start read-only. **Allow changes** also lets the character create and replace text files. They can't delete, move or rename. Paths with `..`, links and junctions are followed to the real place before the check, files that also have a name elsewhere are refused, and the app's own files are always closed.
+
+Know this before you add anything:
+
+- **The folder list doesn't limit commands.** Windows runs an approved program as you, so it can reach any file you can. The app can't prevent that, and every request says so.
+- **What the character reads is sent to OpenAI**, like the rest of the chat.
+- A command that runs a script file is only as safe as that file. Don't approve one that sits in a folder with changes allowed. The app refuses only when the program itself is in such a folder.
+
+Requests, runs, file access and refusals are written to `access-log.jsonl`.
+
 ## Your data
 
-**Skinwalker > Open data folder** shows everything the app keeps: chats and remembered facts for each character, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
+**Skinwalker > Open data folder** shows everything the app keeps: both access lists and the log, chats and remembered facts for each character, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
 
 An optional `settings.json` there can set `character`, `charactersFolder`, `model` and `effort`. Leave `model` out to use your plan's default.
 
