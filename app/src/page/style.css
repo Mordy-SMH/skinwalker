@@ -1,11 +1,11 @@
 :root {
   color-scheme: dark;
   --back: #15161b;
-  --panel: #1d1f26;
   --raised: #2a2d37;
   --text: #ecedf1;
   --quiet: #9a9fae;
-  --accent: #e5484d;
+  --accent: #d93d43;
+  --edge: 16px;
   font: 15px/1.5 "Segoe UI", system-ui, sans-serif;
 }
 
@@ -17,50 +17,168 @@
   display: none !important;
 }
 
+/* The chat on the left, the character in a strip on the right. */
 body {
+  position: relative;
   display: grid;
-  grid-template-columns: 1fr 360px;
+  grid-template: minmax(0, 1fr) / minmax(0, 7fr) minmax(0, 3fr);
   height: 100vh;
   margin: 0;
-  background: var(--back);
+  overflow: hidden;
+  background: radial-gradient(ellipse 45% 60% at 88% 60%, #363b48, var(--back));
   color: var(--text);
 }
 
 #stage {
+  grid-area: 1 / 2;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 40%, #30343f, var(--back) 75%);
 }
 
-aside {
+main {
+  grid-area: 1 / 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--panel);
 }
 
-header {
-  padding: 12px 16px 0;
+#chat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px var(--edge);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--raised) transparent;
 }
 
-#show-access,
-.quiet {
+#chat p {
+  max-width: 84%;
+  margin: 0;
+  padding: 9px 14px;
+  border-radius: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+#chat p:first-child {
+  margin-top: auto;
+}
+
+#chat .character {
+  align-self: flex-start;
+  border-bottom-left-radius: 6px;
   background: var(--raised);
 }
 
-#show-access {
-  width: 100%;
+#chat .character:empty::before {
+  content: "…";
+  color: var(--quiet);
 }
 
-#show-access.waiting {
+#chat .user {
+  align-self: flex-end;
+  border-bottom-right-radius: 6px;
   background: var(--accent);
+  color: #fff;
 }
 
-#access {
+#chat .problem {
+  max-width: none;
+  border: 1px solid var(--accent);
+}
+
+#sign-in,
+#say {
+  padding: 8px var(--edge) var(--edge);
+}
+
+#sign-in p {
+  margin: 0 0 12px;
+  color: var(--quiet);
+}
+
+#say {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+textarea {
   flex: 1;
-  padding: 4px 16px 16px;
+  min-width: 0;
+  max-height: 140px;
+  padding: 10px 16px;
+  border: 1px solid transparent;
+  border-radius: 22px;
+  background: var(--raised);
+  color: inherit;
+  font: inherit;
+  resize: none;
+  field-sizing: content;
+}
+
+button {
+  padding: 10px 18px;
+  border: 1px solid transparent;
+  border-radius: 22px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.quiet {
+  border-color: var(--quiet);
+  background: var(--raised);
+}
+
+#waiting {
+  margin: 4px var(--edge);
+  border-color: var(--accent);
+  background: var(--raised);
+  text-align: left;
+}
+
+:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+textarea:focus-visible {
+  outline: 0;
+  border-color: var(--quiet);
+}
+
+#show-access {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
+  padding: 5px 14px;
+  border-color: #ffffff2e;
+  background: #15161bb3;
+  font-size: 13px;
+}
+
+/* Covers everything while it is open. */
+#access {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  padding: 24px max(var(--edge), calc(50% - 310px)) var(--edge);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--raised) transparent;
+  background: var(--back);
 }
 
 #access h2 {
@@ -70,8 +188,8 @@ header {
 
 #access article {
   margin-bottom: 10px;
-  padding: 12px;
-  border-radius: 12px;
+  padding: 14px;
+  border-radius: 16px;
   background: var(--raised);
   overflow-wrap: anywhere;
 }
@@ -101,108 +219,5 @@ header {
 #access .buttons {
   display: flex;
   gap: 8px;
-}
-
-#access .quiet {
-  border: 1px solid var(--quiet);
-}
-
-#chat {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 20px 16px;
-  overflow-y: auto;
-}
-
-#chat p {
-  max-width: 88%;
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: 14px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-#chat p:first-child {
-  margin-top: auto;
-}
-
-#chat .character {
-  align-self: flex-start;
-  background: var(--raised);
-}
-
-#chat .character:empty::before {
-  content: "…";
-  color: var(--quiet);
-}
-
-#chat .user {
-  align-self: flex-end;
-  background: var(--accent);
-  color: #fff;
-}
-
-#chat .problem {
-  max-width: none;
-  border: 1px solid var(--accent);
-}
-
-#sign-in,
-#say {
-  padding: 12px 16px 16px;
-}
-
-#sign-in p {
-  margin: 0 0 12px;
-  color: var(--quiet);
-}
-
-#say {
-  display: flex;
-  gap: 8px;
-  align-items: flex-end;
-}
-
-textarea {
-  flex: 1;
-  min-width: 0;
-  max-height: 140px;
-  padding: 9px 12px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  background: var(--raised);
-  color: inherit;
-  font: inherit;
-  resize: none;
-  field-sizing: content;
-}
-
-button {
-  padding: 10px 16px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--accent);
-  color: #fff;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-:focus-visible {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
-}
-
-@media (max-width: 720px) {
-  body {
-    grid-template: 55% 45% / 1fr;
-  }
+  margin-top: 10px;
 }

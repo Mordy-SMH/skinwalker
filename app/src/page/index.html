@@ -10,21 +10,11 @@
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <main id="stage" aria-hidden="true"></main>
-    <aside>
-      <header>
-        <button id="show-access" type="button" aria-expanded="false" aria-controls="access">Access</button>
-      </header>
-      <section id="access" hidden>
-        <h2>Waiting for you</h2>
-        <div id="requests"></div>
-        <h2>Folders</h2>
-        <div id="folders"></div>
-        <button id="add-folder" class="quiet" type="button">Add a folder</button>
-        <h2>Commands</h2>
-        <div id="approved"></div>
-      </section>
+    <div id="stage" aria-hidden="true"></div>
+    <button id="show-access" type="button" aria-expanded="false" aria-controls="access">Access</button>
+    <main>
       <div id="chat" role="log" aria-live="polite"></div>
+      <button id="waiting" type="button" hidden></button>
       <section id="sign-in" hidden>
         <p>Sign in with ChatGPT to start talking. This uses your ChatGPT plan, never API credits.</p>
         <button type="button">Sign in with ChatGPT</button>
@@ -33,7 +23,16 @@
         <textarea rows="1" aria-label="Message" autofocus></textarea>
         <button type="submit">Send</button>
       </form>
-    </aside>
+    </main>
+    <section id="access" aria-label="Access" hidden>
+      <h2>Waiting for you</h2>
+      <div id="requests"></div>
+      <h2>Folders</h2>
+      <div id="folders"></div>
+      <button id="add-folder" class="quiet" type="button">Add a folder</button>
+      <h2>Commands</h2>
+      <div id="approved"></div>
+    </section>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

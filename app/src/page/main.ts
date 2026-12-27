@@ -17,7 +17,7 @@ const input = $<HTMLTextAreaElement>("#say textarea");
 const send = $<HTMLButtonElement>("#say button");
 const signIn = $("#sign-in");
 
-const view = new CharacterView($("#stage"), { framing: "bust" });
+const view = new CharacterView($("#stage"), { framing: "standing" });
 view.lookAt("pointer");
 let hasBody = false;
 
@@ -29,6 +29,9 @@ function bubble(kind: "user" | "character" | "problem", text = ""): HTMLParagrap
   chat.scrollTop = chat.scrollHeight;
   return line;
 }
+
+// Keep the newest message in sight when the chat gets shorter.
+new ResizeObserver(() => (chat.scrollTop = chat.scrollHeight)).observe(chat);
 
 let line: HTMLParagraphElement | null = null;
 const speech = new Speech({

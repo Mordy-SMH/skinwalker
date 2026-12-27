@@ -6,6 +6,7 @@ const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>
 const { skinwalker } = window;
 const button = $<HTMLButtonElement>("#show-access");
 const panel = $("#access");
+const waiting = $<HTMLButtonElement>("#waiting");
 
 /** Programs that do whatever their arguments say, so approving one means approving a script. */
 const RUNS_SCRIPTS =
@@ -67,8 +68,9 @@ function folderCard({ path, write }: Folder): HTMLElement {
 }
 
 function draw({ approved, requests, folders }: Access, name: string): void {
-  button.textContent = requests.length ? `Access: ${requests.length} waiting for you` : "Access";
-  button.classList.toggle("waiting", requests.length > 0);
+  waiting.hidden = !requests.length;
+  waiting.textContent =
+    requests.length === 1 ? `${name} wants a new command. Review it` : `${name} wants ${requests.length} new commands. Review them`;
   const asked = (request: Request) =>
     card(
       request,
@@ -94,11 +96,19 @@ function draw({ approved, requests, folders }: Access, name: string): void {
 }
 
 export function showAccess(access: Access, name: string): void {
-  button.onclick = () => {
+  const toggle = () => {
     panel.hidden = !panel.hidden;
-    $("#chat").hidden = !panel.hidden;
+    panel.scrollTop = 0;
+    // What is covered must not take clicks or the keyboard.
+    $("main").inert = !panel.hidden;
+    button.textContent = panel.hidden ? "Access" : "Back to chat";
     button.setAttribute("aria-expanded", String(!panel.hidden));
   };
+  button.onclick = toggle;
+  waiting.onclick = toggle;
+  addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !panel.hidden) toggle();
+  });
   const add = $<HTMLButtonElement>("#add-folder");
   add.onclick = async () => {
     add.disabled = true;

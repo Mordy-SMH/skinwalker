@@ -64,7 +64,7 @@ async function show(name: string) {
   );
 }
 
-buttons("#framing", ["full", "bust", "face"], (f) => {
+buttons("#framing", ["full", "bust", "face", "standing"], (f) => {
   view.setFraming(f as Framing);
   controls.update();
 }, "bust");

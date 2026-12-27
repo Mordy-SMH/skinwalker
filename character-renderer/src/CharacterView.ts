@@ -5,7 +5,8 @@ import { LipSync } from "./lipsync";
 import { CharacterMaterials } from "./materials";
 import { loadPack, type CharacterPack, type Weights } from "./pack";
 
-export type Framing = "full" | "bust" | "face";
+/** "standing" is for tall, narrow places: the whole body as large as the width allows, with the feet at the bottom. */
+export type Framing = "full" | "bust" | "face" | "standing";
 
 export interface CharacterViewOptions {
   framing?: Framing;
@@ -37,10 +38,12 @@ interface ViewEvents {
   load: { name: string };
 }
 
-const FRAMES: Record<Framing, { height: number; center: number }> = {
-  full: { height: 1.12, center: 0.5 },
-  bust: { height: 0.42, center: 0.82 },
-  face: { height: 0.24, center: 0.9 },
+/** What must fit, as shares of the character's height, and where its middle is. */
+const FRAMES: Record<Framing, { height: number; width: number; center: number | "feet" }> = {
+  full: { height: 1.12, width: 0.62, center: 0.5 },
+  bust: { height: 0.42, width: 0.34, center: 0.82 },
+  face: { height: 0.24, width: 0.19, center: 0.9 },
+  standing: { height: 1.08, width: 0.37, center: "feet" },
 };
 
 /** One loaded character: its pack, its materials and what drives it. */
@@ -331,12 +334,12 @@ export class CharacterView {
     const { min, max } = this.character.size;
     const height = max.y - min.y;
     const frame = FRAMES[framing];
-    this.focus.set(0, min.y + height * frame.center, 0);
     const half = THREE.MathUtils.degToRad(this.camera.fov / 2);
     // In a narrow window, step back until the width fits too.
-    const tall = height * frame.height;
-    const wide = (tall * (framing === "full" ? 0.55 : 0.8)) / this.camera.aspect;
-    const distance = Math.max(tall, wide) / 2 / Math.tan(half);
+    const seen = height * Math.max(frame.height, frame.width / this.camera.aspect);
+    const center = frame.center === "feet" ? seen / 2 - height * 0.03 : height * frame.center;
+    this.focus.set(0, min.y + center, 0);
+    const distance = seen / 2 / Math.tan(half);
     this.camera.position.copy(this.focus).add(new THREE.Vector3(0, 0, distance));
     this.camera.lookAt(this.focus);
   }

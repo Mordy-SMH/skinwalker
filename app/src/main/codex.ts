@@ -139,8 +139,13 @@ export class CodexBrain implements Brain {
     if (this.turn.id) await this.request("turn/interrupt", { threadId: this.thread, turnId: this.turn.id });
   }
 
-  close(): void {
-    this.child?.kill();
+  /** Stop Codex. Resolves once it has really exited and lets go of its files. */
+  async close(): Promise<void> {
+    const { child } = this;
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    child.kill();
+    await exited;
   }
 
   private async request(method: string, params: Json): Promise<any> {
