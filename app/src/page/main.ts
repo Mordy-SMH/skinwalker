@@ -71,7 +71,11 @@ form.onsubmit = async (event) => {
   const problem = await skinwalker.say(text);
   waiting = false;
   send.textContent = "Send";
-  if (!speech.talking && !line.textContent) line.remove();
+  if (!speech.talking && !line.textContent) {
+    // The last words can still be on their way, and they need a bubble that is on the page.
+    line.remove();
+    line = null;
+  }
   if (problem) bubble("problem", problem);
 };
 input.onkeydown = (event) => {
