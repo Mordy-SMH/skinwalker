@@ -1,0 +1,26 @@
+# Character files are for personal use and must never be committed.
+/characters/*/
+*.blend
+*.blend[0-9]*
+*.fbx
+*.glb
+*.gltf
+*.vrm
+*.vrma
+*.pmx
+*.pmd
+*.vmd
+*.bvh
+
+# Machine images, setup discs and logs
+*.iso
+*.vdi
+*.vmdk
+*.ova
+*.log
+
+# Keys and local settings
+.env
+.env.*
+*.key
+*.pem
