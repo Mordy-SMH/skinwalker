@@ -1,0 +1,59 @@
+#cloud-config
+# The assistant's machine: a normal Linux desktop it has full control of.
+hostname: assistant
+ssh_pwauth: false
+users:
+  - name: assistant
+    gecos: Assistant
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: ALL=(ALL) NOPASSWD:ALL
+
+package_update: true
+packages:
+  - xfce4
+  - xfce4-terminal
+  - lightdm
+  - lightdm-gtk-greeter
+  - xserver-xorg
+  - dbus-x11
+  - fonts-dejavu
+  - git
+  - build-essential
+  - python3-venv
+  - nodejs
+  - npm
+
+write_files:
+  - path: /etc/lightdm/lightdm.conf.d/50-autologin.conf
+    content: |
+      [Seat:*]
+      autologin-user=assistant
+      autologin-user-timeout=0
+      user-session=xfce
+  - path: /usr/local/bin/isolation-test
+    permissions: '0755'
+    encoding: b64
+    content: @@ISOLATION_TEST_B64@@
+  - path: /etc/systemd/system/isolation-test.service
+    content: |
+      [Unit]
+      Description=Check that this machine cannot reach the PC or home network
+      Wants=network-online.target
+      After=network-online.target
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/bin/isolation-test
+      [Install]
+      WantedBy=multi-user.target
+
+runcmd:
+  - systemctl disable --now ssh.socket ssh.service
+  - [sh, -c, "for i in 1 2 3; do snap install firefox && break; sleep 20; done"]
+  - systemctl set-default graphical.target
+  - systemctl enable isolation-test.service
+  - [sh, -c, "if command -v startxfce4 && command -v git && command -v firefox; then echo ASSISTANT-INSTALLED; else echo ASSISTANT-INSTALL-FAILED; fi > /dev/ttyS0"]
+
+power_state:
+  mode: poweroff
+  condition: true
