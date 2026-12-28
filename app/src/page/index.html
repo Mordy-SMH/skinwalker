@@ -13,6 +13,11 @@
     <div id="stage" aria-hidden="true"></div>
     <button id="show-access" type="button" aria-expanded="false" aria-controls="access">Access</button>
     <main>
+      <div id="chat-bar" hidden>
+        <button id="show-chats" type="button" title="Your chats" aria-expanded="false" aria-controls="chats"></button>
+        <button id="new-chat" type="button">New chat</button>
+      </div>
+      <section id="chats" aria-label="Your chats" hidden></section>
       <div id="chat" role="log" aria-live="polite"></div>
       <button id="waiting" type="button" hidden></button>
       <section id="sign-in" hidden>

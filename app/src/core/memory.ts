@@ -1,25 +1,20 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Message } from "./brain.ts";
 import { save } from "./save.ts";
 import type { Tool, Toolbox, ToolResult } from "./tools.ts";
 
 const MAX_FACTS = 200;
 const MAX_FACT_LENGTH = 300;
 
-/** What the character knows: the conversation, and facts worth keeping. Both are files on this PC. */
+/** The facts a character keeps, whichever chat they came from. They are in a file on this PC. */
 export class Memory implements Toolbox {
   readonly facts: string[];
-  private readonly messages: Message[];
   private readonly factsFile: string;
-  private readonly chatFile: string;
 
   constructor(folder: string) {
     mkdirSync(folder, { recursive: true });
     this.factsFile = join(folder, "facts.json");
-    this.chatFile = join(folder, "chat.jsonl");
     this.facts = existsSync(this.factsFile) ? JSON.parse(readFileSync(this.factsFile, "utf8")) : [];
-    this.messages = existsSync(this.chatFile) ? readFileSync(this.chatFile, "utf8").split("\n").flatMap(parse) : [];
   }
 
   readonly tools: Tool[] = [
@@ -58,28 +53,5 @@ export class Memory implements Toolbox {
     }
     save(this.factsFile, this.facts);
     return { ok: true, text: "Done." };
-  }
-
-  add(message: Message): void {
-    this.messages.push(message);
-    appendFileSync(this.chatFile, `${JSON.stringify(message)}\n`);
-  }
-
-  /** The latest messages that fit in this many characters, oldest first. */
-  recent(characters: number): Message[] {
-    let start = this.messages.length;
-    let left = characters;
-    while (start > 0 && (left -= this.messages[start - 1]!.text.length) >= 0) start--;
-    return this.messages.slice(start);
-  }
-}
-
-/** Skip a line that was cut off by a crash. */
-function parse(line: string): Message[] {
-  try {
-    const { from, text } = JSON.parse(line) as Message;
-    return typeof text === "string" && (from === "user" || from === "character") ? [{ from, text }] : [];
-  } catch {
-    return [];
   }
 }

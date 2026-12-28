@@ -90,6 +90,128 @@ main {
   border: 1px solid var(--accent);
 }
 
+#chat-bar {
+  display: flex;
+  gap: 8px;
+  padding: 12px var(--edge) 4px;
+}
+
+#chat-bar button {
+  flex: none;
+  padding: 5px 14px;
+  border-color: #ffffff2e;
+  background: transparent;
+  font-size: 13px;
+}
+
+#chat-bar #show-chats {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#show-chats::after {
+  content: " ▾";
+}
+
+/* Takes the place of the chat while it is open. */
+#chats {
+  flex: 1;
+  min-height: 0;
+  padding: 8px var(--edge);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--raised) transparent;
+}
+
+#chats:not([hidden]) ~ * {
+  display: none;
+}
+
+#chats ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#chats li,
+#chats form {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+
+#chats li {
+  min-height: 54px;
+  margin-bottom: 4px;
+  padding: 4px 6px;
+  border-radius: 14px;
+}
+
+#chats li:hover,
+#chats li[aria-current] {
+  background: var(--raised);
+}
+
+#chats button {
+  flex: none;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+
+#chats .open,
+#chats .small {
+  background: transparent;
+}
+
+#chats .open {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: inherit;
+  font-weight: 400;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#chats small {
+  display: block;
+  color: var(--quiet);
+}
+
+#chats .small {
+  color: var(--quiet);
+  font-weight: 400;
+}
+
+#chats .small:hover {
+  color: var(--text);
+}
+
+#chats li p {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+  overflow-wrap: anywhere;
+}
+
+#chats input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--quiet);
+  border-radius: 10px;
+  background: var(--back);
+  color: inherit;
+  font: inherit;
+}
+
 #sign-in,
 #say {
   padding: 8px var(--edge) var(--edge);
@@ -184,7 +306,8 @@ button:disabled {
   outline-offset: 2px;
 }
 
-textarea:focus-visible {
+textarea:focus-visible,
+#chats input:focus-visible {
   outline: 0;
   border-color: var(--quiet);
 }

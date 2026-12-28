@@ -31,7 +31,8 @@ page (3D body, chat) ── main process ──┬── brain: ChatGPT through 
 | --- | --- | --- |
 | Assistant | `src/core/assistant.ts` | Knows no model, character or Windows detail |
 | Brain | `src/core/brain.ts`, `src/main/codex.ts` | Returns text and asks for tools. Another model means another class with the same three methods |
-| Memory | `src/core/memory.ts` | Owned by the app, so it outlives the brain |
+| Memory | `src/core/memory.ts` | Facts to keep. Owned by the app, so they outlive the brain and every chat |
+| Chats | `src/core/chats.ts` | One file for each conversation |
 | Commands | `src/core/whitelist.ts` | Runs only what you approved, exactly as you approved it |
 | Folders | `src/core/folders.ts` | Opens only files inside the folders you picked |
 | Page | `src/page` | Shows the character. It can't run commands |
@@ -43,6 +44,12 @@ A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. Memor
 Codex is a coding agent, so it normally gives its model a shell and file editing. The app starts it in a mode that removes them (`isolatedDynamicTools`) and refuses to continue if Codex doesn't confirm that. The mode is experimental, so the Codex version is pinned, and `test/codex.test.ts` checks what the model is offered and what happens when it asks for a shell anyway. **Run the tests before changing the Codex version.**
 
 Only a ChatGPT sign-in works. API keys on the PC are ignored, so nothing is billed to one.
+
+## Chats
+
+The button above the chat shows the chat's name and opens the list, where you can switch, rename and delete. **New chat** starts another one. A chat is named after your first message until you rename it, and it joins the list once you send something. Switching or deleting cuts short a reply that is still coming.
+
+The character sees only the open chat. The facts they remember are shared by all chats, so deleting a chat doesn't delete them. Deleting a chat removes its file for good. A chat from before there were several stays as the first one.
 
 ## Models
 
