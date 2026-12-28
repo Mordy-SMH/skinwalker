@@ -8,7 +8,7 @@ The main agent as a Windows app: a 3D character you chat with. They can reach no
 
 You need [Node 22.12 or newer](https://nodejs.org) and a ChatGPT plan that includes Codex.
 
-1. Put a character pack in `characters/<name>/` at the top of this repository. See the [renderer's README](../character-renderer/README.md#add-a-character) for how to make one.
+1. Put a character in `characters/<name>/` at the top of this repository: a [VRM model](../character-renderer/README.md#use-a-vrm-model), or a pack [made from Blender](../character-renderer/README.md#add-a-character-from-blender).
 2. In this folder, run:
 
    ```sh
@@ -74,7 +74,7 @@ An optional `settings.json` there can set `charactersFolder`. It also holds your
 
 ## Characters
 
-Press **Alt** to show the menu, then switch under **Character**. Besides the renderer's files, a pack can hold `persona.md`, which says who the character is and how they talk. The names under `expressions` in `profile.json` become the moods they can show.
+Press **Alt** to show the menu, then switch under **Character**. A folder with only a `.vrm` file works. Besides the renderer's files, it can hold `persona.md`, which says who the character is and how they talk. The names under `expressions` in `profile.json`, or else the VRM model's own expressions, become the moods they can show.
 
 ### Animations
 

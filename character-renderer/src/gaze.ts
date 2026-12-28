@@ -15,7 +15,10 @@ export class Gaze {
   target: THREE.Vector3 | null = null;
   private readonly head: Joint[];
   private readonly eyes: Joint[];
+  /** Where the eyes point next to the head, in degrees. Positive is up, and to the character's left. */
+  readonly look = { yaw: 0, pitch: 0 };
   private readonly now = { headYaw: 0, headPitch: 0, eyeYaw: 0, eyePitch: 0 };
+  private readonly eyeReach: { yaw: number; pitch: number };
   private readonly origin = new THREE.Vector3();
   private readonly toTarget = new THREE.Vector3();
 
@@ -30,6 +33,7 @@ export class Gaze {
       });
     this.head = joints(pack.profile.gaze?.head);
     this.eyes = joints(pack.profile.gaze?.eyes);
+    this.eyeReach = pack.profile.gaze?.eyes?.[0] ?? { yaw: 0, pitch: 0 };
   }
 
   /** The bones this moves, so that the caller can restore them. */
@@ -63,9 +67,12 @@ export class Gaze {
     const now = this.now;
     now.headYaw = approach(now.headYaw, limit(yaw * 0.7, reach(this.head, "yaw")), 5, dt);
     now.headPitch = approach(now.headPitch, limit(pitch * 0.7, reach(this.head, "pitch")), 5, dt);
-    const [eyeYaw, eyePitch] = [this.eyes[0]?.yaw ?? 0, this.eyes[0]?.pitch ?? 0];
+    const { yaw: eyeYaw, pitch: eyePitch } = this.eyeReach;
     now.eyeYaw = approach(now.eyeYaw, limit(yaw - now.headYaw, eyeYaw), 18, dt);
     now.eyePitch = approach(now.eyePitch, limit(pitch - now.headPitch, eyePitch), 18, dt);
+
+    this.look.yaw = now.eyeYaw;
+    this.look.pitch = now.eyePitch;
 
     const [totalYaw, totalPitch] = [reach(this.head, "yaw") || 1, reach(this.head, "pitch") || 1];
     for (const joint of this.head)

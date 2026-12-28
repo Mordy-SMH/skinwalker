@@ -101,7 +101,7 @@ async function start(): Promise<void> {
       found.push((error as Error).message);
     }
     return {
-      character: pack && { name, url: `${PAGE}/characters/${encodeURIComponent(chosen!)}/`, animations: pack.animations },
+      character: pack && { name, url: `${PAGE}/characters/${encodeURIComponent(chosen!)}/${encodeURIComponent(pack.file)}`, animations: pack.animations },
       problems: found,
       signedIn,
       access: access(),

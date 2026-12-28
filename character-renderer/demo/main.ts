@@ -1,7 +1,7 @@
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { CharacterView, type Framing } from "../src";
 
-declare const __CHARACTERS__: string[];
+declare const __CHARACTERS__: Record<string, string>;
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const status = (text: string) => ($("#status").textContent = text);
@@ -32,7 +32,7 @@ function buttons(selector: string, names: string[], pick: (name: string) => void
 async function show(name: string) {
   status(`Loading ${name}…`);
   try {
-    if (!(await view.load(`/${name}/`))) return;
+    if (!(await view.load(__CHARACTERS__[name]!))) return;
   } catch (error) {
     console.error(error);
     return status(`Couldn't load ${name}. ${error instanceof Error ? error.message : ""}`);
@@ -108,7 +108,8 @@ $("#microphone").onclick = async () => {
 };
 
 const picker = $<HTMLSelectElement>("#character");
-picker.append(...__CHARACTERS__.map((name) => new Option(name)));
+const names = Object.keys(__CHARACTERS__);
+picker.append(...names.map((name) => new Option(name)));
 picker.onchange = () => void show(picker.value);
-if (__CHARACTERS__.length) void show(picker.value);
+if (names.length) void show(picker.value);
 else status("No characters found. Export one into the characters folder, then restart. See README.md.");

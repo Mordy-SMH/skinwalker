@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { RectAreaLightTexturesLib } from "three/addons/lights/RectAreaLightTexturesLib.js";
 import { compileGraph, type CompiledGraph } from "./graph/compile";
-import type { CharacterPack } from "./pack";
+import type { Look } from "./look";
+import type { ShaderPack } from "./pack";
 
 /** Convert a direction from Blender's Z-up axes to three.js. */
 export const fromZUp = ([x = 0, y = 0, z = 0]: number[]): THREE.Vector3 =>
@@ -66,8 +67,10 @@ interface BoneDirection {
 }
 
 /** Builds a character's materials and keeps their shared inputs up to date. */
-export class CharacterMaterials {
+export class CharacterMaterials implements Look {
   readonly unsupported: string[] = [];
+  /** These shaders are told about the light directly. */
+  readonly lights: THREE.Object3D[] = [];
   private readonly shared: {
     lightDirection: { value: THREE.Vector3[] };
     lightColor: { value: THREE.Vector3[] };
@@ -85,7 +88,7 @@ export class CharacterMaterials {
   private readonly scratch = new THREE.Vector3();
 
   constructor(
-    private readonly pack: CharacterPack,
+    private readonly pack: ShaderPack,
     private readonly anisotropy: number,
   ) {
     const { manifest } = pack;
@@ -125,7 +128,6 @@ export class CharacterMaterials {
     }
   }
 
-  /** Turn the light around the character, in degrees, and scale its strength. */
   setLight({ yaw = 0, pitch = 0, strength = 1 }): void {
     this.rotation.setFromEuler(
       new THREE.Euler(THREE.MathUtils.degToRad(pitch), THREE.MathUtils.degToRad(yaw), 0, "YXZ"),
@@ -146,7 +148,6 @@ export class CharacterMaterials {
       if (this.pack.manifest.outlines.includes(material.name)) material.visible = visible;
   }
 
-  /** Call once the skeleton has moved, before drawing. */
   update(): void {
     const turn = new THREE.Quaternion();
     for (const { bone, local, uniform } of this.boneDirections) {

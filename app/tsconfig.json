@@ -14,7 +14,8 @@
     "noEmit": true,
     "paths": {
       "three": ["./node_modules/@types/three"],
-      "three/addons/*": ["./node_modules/@types/three/examples/jsm/*"]
+      "three/addons/*": ["./node_modules/@types/three/examples/jsm/*"],
+      "@pixiv/*": ["./node_modules/@pixiv/*"]
     }
   },
   "include": ["src", "test", "*.ts"]
