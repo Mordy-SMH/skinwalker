@@ -1,12 +1,12 @@
 # Character renderer
 
-Draws a rigged Blender character in the browser with its own toon shaders, and lets Skinwalker act as them: expressions, speech, eye contact, touch and animation. It is a plain TypeScript class on top of three.js, so any interface can host it.
+Draws a rigged character in the browser, and lets Skinwalker act as them: expressions, speech, eye contact, touch and animation. Characters can be [VRM models](#use-a-vrm-model) or come [from Blender](#add-a-character-from-blender) with their own toon shaders. It is a plain TypeScript class on top of three.js, so any interface can host it.
 
 ```ts
 import { CharacterView } from "@skinwalker/character-renderer";
 
 const view = new CharacterView(element);
-await view.load("/characters/name/"); // call again to switch character
+await view.load("/characters/name/"); // or a .vrm file. Call again to switch character
 
 view.setExpression("happy", 0.8);
 view.lookAt("pointer"); // or "camera", "ahead", or a point
@@ -15,7 +15,7 @@ await view.play("wave", { loop: false });
 view.on("touch", ({ region }) => console.log(region));
 ```
 
-## How the shaders carry over
+## How Blender shaders carry over
 
 glTF has no place for Blender's node graphs, which is why toon characters usually get baked. Here nothing is baked:
 
@@ -38,7 +38,23 @@ npm run dev
 
 Pip is a small robot made by that script for testing.
 
-## Add a character
+## Use a VRM model
+
+Put a `.vrm` file, version 0 or 1, in a folder of its own, such as `../characters/name/`. It needs nothing else: its expressions, mouth shapes, gaze, colors and hair and clothes physics come from the file.
+
+To change something or add animations, put a `profile.json` beside it. Fields you leave out keep the model's own values, and [the table below](#add-a-character-from-blender) says what each does.
+
+```json
+{ "name": "Name", "model": "Name.vrm", "clips": ["animations/moves.vrma"] }
+```
+
+- **Bones** can go by their standard VRM names, such as `leftUpperArm`, or by their names in the file.
+- **Expressions**, mouth shapes and blinks can mix the model's VRM expressions and its shape keys.
+- **Animations** in `.vrma` files work on any VRM, and one file can hold several. Their names come from the glTF animations inside. Tracks for bones that aren't in the VRM standard, such as a tail, are used only on a model that has the same bones. Leave out bones that the physics moves, because the physics wins.
+
+VRM has a simpler toon shader than most Blender characters. When both versions of a character exist, `model` in the profile picks the VRM, and removing that line goes back to `character.json`.
+
+## Add a character from Blender
 
 ```sh
 blender -b character.blend --python tools/export_character.py -- --out ../characters/name
@@ -52,6 +68,7 @@ The first export writes a blank `profile.json` that lists the character's shape 
 
 | Field | What it does |
 | --- | --- |
+| `model` | A `.vrm` file to use instead of `character.json`. |
 | `expressions` | A name for each mix of shape keys. Use `{ "morphs": {…}, "blink": false }` when the eyes are already closed. |
 | `visemes` | Mouth shapes for `aa`, `ih`, `ou`, `ee` and `oh`. |
 | `mouthMorphs` | Prefixes of shape keys that ease off during speech. |

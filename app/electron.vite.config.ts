@@ -14,8 +14,8 @@ export default defineConfig({
   },
   renderer: {
     root: at("src/page"),
-    // The character renderer lives next door and must share this app's three.js.
-    resolve: { dedupe: ["three"] },
+    // The character renderer lives next door and must share this app's libraries.
+    resolve: { dedupe: ["three", "@pixiv/three-vrm", "@pixiv/three-vrm-animation"] },
     build: { outDir: at("dist/page"), rollupOptions: { input: at("src/page/index.html") } },
   },
 });

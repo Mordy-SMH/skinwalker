@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import type { VRM } from "@pixiv/three-vrm";
 import type { Graph } from "./graph/types";
+import { loadVrm } from "./vrm";
 
 export type Weights = Record<string, number>;
 
@@ -42,6 +44,8 @@ export interface TurningBone {
 /** profile.json, written by hand. It says what this character's parts mean. */
 export interface Profile {
   name: string;
+  /** A .vrm file to use instead of character.json. */
+  model?: string;
   expressions: Record<string, Expression | Weights>;
   /** Mouth shapes. The lip sync uses aa, ih, ou, ee and oh. */
   visemes?: Record<string, Weights>;
@@ -61,15 +65,21 @@ export interface Profile {
 }
 
 export interface CharacterPack {
-  manifest: Manifest;
   profile: Profile;
   scene: THREE.Group;
-  textures: THREE.Texture[];
   clips: THREE.AnimationClip[];
   /** Everything in the model, by the name it has in Blender. */
   nodes: Map<string, THREE.Object3D>;
   /** Each drawn mesh with the Blender object and material it came from. */
   parts: { mesh: THREE.Mesh; object: string; material: string }[];
+  /** Set when the model is a VRM. */
+  vrm?: VRM;
+}
+
+/** A pack with its own shaders, from tools/export_character.py. */
+export interface ShaderPack extends CharacterPack {
+  manifest: Manifest;
+  textures: THREE.Texture[];
 }
 
 async function json<T>(url: string): Promise<T> {
@@ -83,8 +93,8 @@ interface GltfJson {
   materials?: { name?: string }[];
 }
 
-/** three.js cleans up node names. Get back to the ones used in Blender. */
-function namesInBlender(gltf: GLTF): Map<THREE.Object3D, string> {
+/** three.js cleans up node names. Get back to the ones in the file, which are Blender's. */
+export function namesInFile(gltf: GLTF): Map<THREE.Object3D, string> {
   const source = gltf.parser.json as GltfJson;
   const names = new Map<THREE.Object3D, string>();
   gltf.scene.traverse((object) => {
@@ -96,14 +106,19 @@ function namesInBlender(gltf: GLTF): Map<THREE.Object3D, string> {
 }
 
 /** Point a clip's tracks at this model, whichever file the clip came from. */
-function retarget(gltf: GLTF, nodes: Map<string, THREE.Object3D>): THREE.AnimationClip[] {
+export function retarget(
+  gltf: GLTF,
+  nodes: Map<string, THREE.Object3D>,
+  wanted: (name: string) => boolean = () => true,
+): THREE.AnimationClip[] {
   const byCleanName = new Map<string, string>();
-  for (const [object, name] of namesInBlender(gltf)) byCleanName.set(object.name, name);
+  for (const [object, name] of namesInFile(gltf)) byCleanName.set(object.name, name);
   return gltf.animations.map((clip) => {
     const tracks = clip.tracks.flatMap((track) => {
       const { nodeName, propertyName } = THREE.PropertyBinding.parseTrackName(track.name);
-      const target = nodes.get(byCleanName.get(nodeName) ?? nodeName);
-      if (!target) return [];
+      const name = byCleanName.get(nodeName) ?? nodeName;
+      const target = nodes.get(name);
+      if (!target || !wanted(name)) return [];
       const copy = track.clone();
       copy.name = `${target.name}.${propertyName}`;
       return [copy];
@@ -112,13 +127,31 @@ function retarget(gltf: GLTF, nodes: Map<string, THREE.Object3D>): THREE.Animati
   });
 }
 
-/** Load a character pack from a folder URL. */
-export async function loadPack(url: string): Promise<CharacterPack> {
-  const base = new URL(url.endsWith("/") ? url : `${url}/`, globalThis.location?.href).href;
-  const [manifest, profile] = await Promise.all([
-    json<Manifest>(new URL("character.json", base).href),
-    json<Profile>(new URL("profile.json", base).href),
-  ]);
+/** Each drawn mesh, with the names it has in the file. */
+export function partsOf(scene: THREE.Object3D, names: Map<THREE.Object3D, string>): CharacterPack["parts"] {
+  const parts: CharacterPack["parts"] = [];
+  scene.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    // A mesh with several materials loads as a group with one child for each.
+    const name = names.get(object) ?? (object.parent && names.get(object.parent)) ?? object.name;
+    const [material] = [object.material as THREE.Material | THREE.Material[]].flat();
+    parts.push({ mesh: object, object: name, material: material!.name.replace(/^pack:/, "") });
+  });
+  return parts;
+}
+
+/** Load a character from the URL of a folder with a profile.json, or of a .vrm file. */
+export async function loadPack(url: string): Promise<CharacterPack | ShaderPack> {
+  const here = globalThis.location?.href;
+  if (/\.vrm$/i.test(url)) return loadVrm(new URL(url, here).href);
+  const base = new URL(url.endsWith("/") ? url : `${url}/`, here).href;
+  const profile = await json<Profile>(new URL("profile.json", base).href);
+  if (profile.model) return loadVrm(new URL(profile.model, base).href, profile, base);
+  return loadShaderPack(base, profile);
+}
+
+async function loadShaderPack(base: string, profile: Profile): Promise<ShaderPack> {
+  const manifest = await json<Manifest>(new URL("character.json", base).href);
   if (manifest.version !== 1)
     throw new Error(`Character pack version ${manifest.version} isn't supported. Export it again.`);
 
@@ -138,18 +171,9 @@ export async function loadPack(url: string): Promise<CharacterPack> {
     ),
   ]);
 
-  const names = namesInBlender(model);
+  const names = namesInFile(model);
   const nodes = new Map<string, THREE.Object3D>();
   for (const [object, name] of names) if (!nodes.has(name)) nodes.set(name, object);
-
-  const parts: CharacterPack["parts"] = [];
-  model.scene.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return;
-    // A mesh with several materials loads as a group with one child for each.
-    const name = names.get(object) ?? (object.parent && names.get(object.parent)) ?? object.name;
-    const material = (object.material as THREE.Material).name.replace(/^pack:/, "");
-    parts.push({ mesh: object, object: name, material });
-  });
 
   return {
     manifest,
@@ -158,6 +182,6 @@ export async function loadPack(url: string): Promise<CharacterPack> {
     textures,
     clips: [...retarget(model, nodes), ...extraClips.flatMap((clip) => retarget(clip, nodes))],
     nodes,
-    parts,
+    parts: partsOf(model.scene, names),
   };
 }

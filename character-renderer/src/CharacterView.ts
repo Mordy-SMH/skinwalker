@@ -4,7 +4,9 @@ import { Face } from "./face";
 import { Gaze, turnInRootSpace } from "./gaze";
 import { LipSync } from "./lipsync";
 import { CharacterMaterials } from "./materials";
-import { loadPack, type CharacterPack, type Weights } from "./pack";
+import type { Look } from "./look";
+import { loadPack, type CharacterPack, type ShaderPack, type Weights } from "./pack";
+import { VrmBody, VrmLook } from "./vrm";
 
 /** "standing" is for tall, narrow places: the whole body as large as the width allows, with the feet at the bottom. */
 export type Framing = "full" | "bust" | "face" | "standing";
@@ -50,7 +52,7 @@ const FRAMES: Record<Framing, { height: number; width: number; center: number | 
 /** One loaded character: its pack, its materials and what drives it. */
 class Character {
   readonly root = new THREE.Group();
-  readonly materials: CharacterMaterials;
+  readonly look: Look;
   readonly face: Face;
   readonly gaze: Gaze;
   readonly mixer: THREE.AnimationMixer;
@@ -64,14 +66,17 @@ class Character {
   private readonly morphs: { influences: number[]; base: number[]; indices: Map<string, number> }[] = [];
   private readonly turned: { node: THREE.Object3D; base: THREE.Quaternion }[];
   private readonly breath: { node: THREE.Object3D; degrees: number }[];
+  private readonly vrm: VrmBody | null;
   private time = 0;
 
   constructor(
-    readonly pack: CharacterPack,
+    readonly pack: CharacterPack | ShaderPack,
     anisotropy: number,
   ) {
     this.root.add(pack.scene);
-    this.materials = new CharacterMaterials(pack, anisotropy);
+    this.look = pack.vrm ? new VrmLook(pack.vrm) : new CharacterMaterials(pack as ShaderPack, anisotropy);
+    if (this.look.lights.length) this.root.add(...this.look.lights);
+    this.vrm = pack.vrm ? new VrmBody(pack.vrm, pack.profile) : null;
     this.face = new Face(pack.profile);
     this.gaze = new Gaze(pack, this.root);
     this.mixer = new THREE.AnimationMixer(pack.scene);
@@ -102,6 +107,7 @@ class Character {
       (node) => ({ node, base: node.quaternion.clone() }),
     );
     this.root.updateMatrixWorld(true);
+    this.vrm?.rest();
     this.size.setFromObject(pack.scene, true);
   }
 
@@ -117,6 +123,7 @@ class Character {
     for (const { node, base } of this.turned) node.quaternion.copy(base);
     for (const { influences, base } of this.morphs)
       for (let i = 0; i < base.length; i++) influences[i] = base[i]!;
+    this.vrm?.restore();
 
     blend(this.shares, this.action, dt / Math.max(this.fade, 1e-3));
     for (const [action, share] of this.shares) {
@@ -131,11 +138,17 @@ class Character {
 
     for (const { node, base } of this.turned) base.copy(node.quaternion);
     this.face.update(dt);
-    for (const { influences, base, indices } of this.morphs) {
+    for (const { influences, base } of this.morphs) {
       for (let i = 0; i < base.length; i++) base[i] = influences[i]!;
+      if (this.vrm) influences.fill(0);
+    }
+    // This sets the shape keys of standard expressions. The rest goes on top.
+    this.vrm?.express(this.face.weights, this.gaze.look);
+    for (const { influences, base, indices } of this.morphs) {
+      if (this.vrm) for (let i = 0; i < base.length; i++) influences[i] = influences[i]! + base[i]!;
       for (const [morph, weight] of this.face.weights) {
         const index = indices.get(morph);
-        if (index !== undefined) influences[index] = Math.min(base[index]! + weight, 1);
+        if (index !== undefined) influences[index] = Math.min(influences[index]! + weight, 1);
       }
     }
 
@@ -147,7 +160,8 @@ class Character {
       turnInRootSpace(node, this.root, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), angle));
     }
     this.gaze.update(dt);
-    this.materials.update();
+    this.vrm?.settle(dt);
+    this.look.update(dt);
   }
 
   /** The profile region of whichever bone moves the touched triangle the most. */
@@ -173,7 +187,7 @@ class Character {
 
   dispose(): void {
     this.mixer.stopAllAction();
-    this.materials.dispose();
+    this.look.dispose();
     for (const { mesh } of this.pack.parts)
       if (mesh instanceof THREE.SkinnedMesh) mesh.skeleton.dispose();
   }
@@ -241,7 +255,7 @@ export class CharacterView {
   }
 
   /**
-   * Show a character pack, replacing the current character. Resolves to false if
+   * Show a character from a pack's folder or a .vrm file, replacing the current character. Resolves to false if
    * another `load` or `dispose` overtook this one, so it was never shown.
    */
   async load(url: string): Promise<boolean> {
@@ -252,7 +266,7 @@ export class CharacterView {
       next.dispose();
       return false;
     }
-    const { unsupported } = next.materials;
+    const { unsupported } = next.look;
     if (unsupported.length)
       console.warn(`${pack.profile.name}: these shader nodes are not drawn exactly:\n${unsupported.join("\n")}`);
     this.unload();
@@ -345,11 +359,11 @@ export class CharacterView {
   }
 
   setLight(light: { yaw?: number; pitch?: number; strength?: number }): void {
-    this.loaded.materials.setLight(light);
+    this.loaded.look.setLight(light);
   }
 
   setOutlines(visible: boolean): void {
-    this.loaded.materials.setOutlines(visible);
+    this.loaded.look.setOutlines(visible);
   }
 
   setFraming(framing: Framing): void {
@@ -461,7 +475,7 @@ export class CharacterView {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     const ratio = this.renderer.getPixelRatio();
-    this.character?.materials.setResolution(width * ratio, height * ratio);
+    this.character?.look.setResolution(width * ratio, height * ratio);
     this.setFraming(this.framing);
   }
 }
