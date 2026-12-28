@@ -315,6 +315,26 @@ export class CharacterView {
     this.lookingAt = target;
   }
 
+  /** Move the pointer that `lookAt("pointer")` follows, for when it is outside the page. In the page's own pixels. */
+  pointAt(clientX: number, clientY: number): void {
+    this.pointer.copy(this.toCanvas({ clientX, clientY }));
+  }
+
+  /**
+   * Whether the character covers this place on the page, given a transparent background.
+   * Call it straight after `render`, while the frame can still be read.
+   */
+  isDrawnAt(clientX: number, clientY: number): boolean {
+    const box = this.renderer.domElement.getBoundingClientRect();
+    if (clientX < box.left || clientX >= box.right || clientY < box.top || clientY >= box.bottom) return false;
+    const gl = this.renderer.getContext();
+    const ratio = this.renderer.getPixelRatio();
+    const pixel = new Uint8Array(4);
+    const [x, y] = [Math.floor((clientX - box.left) * ratio), Math.floor((box.bottom - clientY) * ratio)];
+    gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    return pixel[3]! > 64;
+  }
+
   /** Play an animation from the pack. Expressions, blinking and gaze stay on top. */
   play(name: string, { loop = true, fade = 0.3, speed = 1 }: PlayOptions = {}): Promise<void> {
     const character = this.loaded;
@@ -446,7 +466,7 @@ export class CharacterView {
     return this.raycaster.ray.at(distance * 0.6, this.gazePoint);
   }
 
-  private toCanvas(event: MouseEvent): THREE.Vector2 {
+  private toCanvas(event: { clientX: number; clientY: number }): THREE.Vector2 {
     const box = this.renderer.domElement.getBoundingClientRect();
     return new THREE.Vector2(
       ((event.clientX - box.left) / box.width) * 2 - 1,

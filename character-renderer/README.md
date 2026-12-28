@@ -13,6 +13,7 @@ view.lookAt("pointer"); // or "camera", "ahead", or a point
 view.setVoice(audioNode); // the mouth follows the sound
 await view.play("wave", { loop: false });
 view.on("touch", ({ region }) => console.log(region));
+view.isDrawnAt(x, y); // straight after render(): is the character here, or is it see-through?
 ```
 
 ## How Blender shaders carry over

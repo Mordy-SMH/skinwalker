@@ -50,6 +50,8 @@ const speech = new Speech({
   mouth: (visemes) => body && view.setVisemes(visemes),
 });
 skinwalker.onPiece((piece) => speech.add(piece));
+// Nothing is typed out while the window is hidden, so catch up.
+document.addEventListener("visibilitychange", () => document.hidden || speech.finish());
 
 let waiting = false;
 let saying: Promise<unknown> = Promise.resolve();
