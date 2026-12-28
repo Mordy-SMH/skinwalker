@@ -45,6 +45,20 @@ Codex is a coding agent, so it normally gives its model a shell and file editing
 
 Only a ChatGPT sign-in works. API keys on the PC are ignored, so nothing is billed to one.
 
+## On the desktop
+
+The character stands on the desktop, above other windows, whenever the chat isn't the window you are using. While you use the chat, they are in there instead.
+
+- **Click** them to open the chat. Clicks beside them go to whatever is behind.
+- **Drag** them anywhere. They come back to the same spot next time.
+- **Right-click** them to change their size, hide them or quit. The icon beside the Windows clock has the same menu, and brings them back.
+
+Closing the chat leaves them on the desktop and the app running. If they are hidden, closing the chat quits.
+
+They follow the mouse with their eyes, and think and talk along with a reply. They can't see the screen: the app only knows where the mouse is. A game in exclusive fullscreen covers them, and borderless windowed mode usually doesn't. They are drawn at 30 frames per second while nothing is going on.
+
+The window is in `src/main/desktop.ts` and its page is `src/page/desktop.ts`.
+
 ## Chats
 
 The button above the chat shows the chat's name and opens the list, where you can switch, rename and delete. **New chat** starts another one. A chat is named after your first message until you rename it, and it joins the list once you send something. Switching or deleting cuts short a reply that is still coming.
@@ -81,7 +95,7 @@ Requests, runs, file access and refusals are written to `access-log.jsonl`.
 
 Press **Alt** to show the menu. **Skinwalker > Open data folder** shows everything the app keeps: both access lists and the log, chats and remembered facts for each character, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
 
-An optional `settings.json` there can set `charactersFolder`. It also holds your choice of character, model and effort.
+An optional `settings.json` there can set `charactersFolder`. It also holds your choice of character, model and effort, and where the character stands on the desktop.
 
 ## Characters
 
@@ -107,15 +121,15 @@ Each trigger takes one animation or a list. The app picks from a list at random,
 | --- | --- |
 | `idle` | Nothing is going on |
 | `quiet` | Nothing has happened for three minutes |
-| `typing` | You are writing a message |
+| `typing` | You are writing a message, in the chat only |
 | `thinking` | They are working on a reply |
 | `talking` | Their words are appearing |
 
-**Moments** play once, then the current state carries on.
+**Moments** play once, then the current state carries on. On the desktop only `opened` does.
 
 | Moment | When |
 | --- | --- |
-| `opened` | The app opened and they appeared |
+| `opened` | The app opened and they appeared, in the chat and on the desktop |
 | `message_sent` | You sent a message |
 | `reply_started`, `reply_finished` | Their first and last words appeared |
 | `touched` | You clicked them. `touched:head` is for one of the profile's `regions`, and comes before `touched` |

@@ -3,11 +3,19 @@ import type { Limit, Message, Model } from "./core/brain.ts";
 import type { ChatList } from "./core/chats.ts";
 import type { Folder } from "./core/folders.ts";
 import type { Piece } from "./core/cues.ts";
+import type { Point } from "./core/spot.ts";
 import type { Lists } from "./core/whitelist.ts";
+
+/** What a page needs to show the character. */
+export interface ShownCharacter {
+  name: string;
+  url: string;
+  animations: Animations;
+}
 
 export interface State {
   /** Null when no character could be loaded. */
-  character: { name: string; url: string; animations: Animations } | null;
+  character: ShownCharacter | null;
   /** Anything the user has to fix, in words. */
   problems: string[];
   signedIn: boolean;
@@ -66,4 +74,23 @@ export interface Bridge {
   onChats(listener: (chats: ChatList) => void): void;
   onAccess(listener: (access: Access) => void): void;
   onPiece(listener: (piece: Piece) => void): void;
+}
+
+/** What the character on the desktop can do. Preload puts it on `window.desktop`. */
+export interface DesktopBridge {
+  character(): Promise<ShownCharacter>;
+  /** The character can be shown. */
+  ready(): void;
+  /** Whether the mouse is on the character. Everywhere else, clicks go to what is behind. */
+  over(over: boolean): void;
+  openChat(): void;
+  showMenu(): void;
+  /** Follow the mouse, which holds the character at this place in the window. */
+  drag(grip: Point): void;
+  drop(): void;
+  /** Where the mouse is, from the window's corner. It can be anywhere on the screen. */
+  onMouse(listener: (mouse: Point) => void): void;
+  onPiece(listener: (piece: Piece) => void): void;
+  /** Whether a reply is on its way. */
+  onWaiting(listener: (waiting: boolean) => void): void;
 }

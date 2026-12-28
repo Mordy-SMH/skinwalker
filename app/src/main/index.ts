@@ -2,16 +2,18 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, shell } from "electron";
-import type { Access, Models, Shown, State } from "../bridge.ts";
+import type { Access, Models, Shown, ShownCharacter, State } from "../bridge.ts";
 import { Assistant } from "../core/assistant.ts";
 import { Chats } from "../core/chats.ts";
 import { Folders } from "../core/folders.ts";
 import { Memory } from "../core/memory.ts";
 import { save } from "../core/save.ts";
+import type { Spot } from "../core/spot.ts";
 import { Whitelist } from "../core/whitelist.ts";
 import { carryOut } from "./actions.ts";
 import { listCharacters, readCharacter, type Pack } from "./characters.ts";
 import { CodexBrain } from "./codex.ts";
+import { Desktop } from "./desktop.ts";
 
 /** settings.json. Every entry is optional. */
 interface Settings {
@@ -19,6 +21,7 @@ interface Settings {
   charactersFolder?: string;
   model?: string;
   effort?: string;
+  desktop?: Spot;
 }
 
 const PAGE = "app://skinwalker";
@@ -34,6 +37,11 @@ protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
+app.on("web-contents-created", (_, contents) => {
+  contents.on("will-navigate", (event) => event.preventDefault());
+  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+});
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else void app.whenReady().then(start);
 
@@ -47,11 +55,26 @@ async function start(): Promise<void> {
 
   serve({ "/characters/": charactersFolder, "/": join(app.getAppPath(), "dist/page") });
   const window = createWindow();
-  app.on("second-instance", () => {
+  /** Null when there is no character to show. */
+  let desktop: Desktop | null = null;
+  const openChat = () => {
     if (window.isMinimized()) window.restore();
+    window.show();
     window.focus();
+  };
+  app.on("second-instance", openChat);
+  window.on("focus", () => desktop?.goToChat(true));
+  window.on("blur", () => desktop?.goToChat(false));
+  window.on("hide", () => desktop?.goToChat(false));
+  let quitting = false;
+  app.on("before-quit", () => (quitting = true));
+  window.on("close", (event) => {
+    // The character stays when the chat is closed.
+    if (quitting || !desktop?.standing) return;
+    event.preventDefault();
+    window.hide();
   });
-  app.on("window-all-closed", () => app.quit());
+  window.on("closed", () => app.quit());
 
   let pack: Pack | null = null;
   if (!chosen) problems.push(`There is no character yet. Put a character's folder in ${charactersFolder}, then restart.`);
@@ -97,6 +120,12 @@ async function start(): Promise<void> {
       if (event.senderFrame?.origin !== PAGE) throw new Error("Not allowed.");
       return act(argument);
     });
+  const shown: ShownCharacter | null = pack && {
+    name,
+    url: `${PAGE}/characters/${encodeURIComponent(chosen!)}/${encodeURIComponent(pack.file)}`,
+    animations: pack.animations,
+  };
+  handle("character", () => shown);
   handle("state", async (): Promise<State> => {
     let signedIn = false;
     const found = [...problems];
@@ -106,7 +135,7 @@ async function start(): Promise<void> {
       found.push((error as Error).message);
     }
     return {
-      character: pack && { name, url: `${PAGE}/characters/${encodeURIComponent(chosen!)}/${encodeURIComponent(pack.file)}`, animations: pack.animations },
+      character: shown,
       problems: found,
       signedIn,
       access: access(),
@@ -117,7 +146,12 @@ async function start(): Promise<void> {
   handle("signIn", () => problemWith(brain.signIn()));
   handle("say", (text) => {
     if (!assistant || typeof text !== "string" || !text.trim()) return "There is nobody to talk to.";
-    return problemWith(assistant.say(text.trim(), (piece) => window.webContents.send("piece", piece)));
+    desktop?.send("waiting", true);
+    const reply = assistant.say(text.trim(), (piece) => {
+      window.webContents.send("piece", piece);
+      desktop?.send("piece", piece);
+    });
+    return problemWith(reply.finally(() => desktop?.send("waiting", false)));
   });
   /** Change the chats, and say what to show if that opened another one. */
   const changeChats = async (work: () => void | Promise<void>): Promise<Shown> => {
@@ -177,7 +211,21 @@ async function start(): Promise<void> {
   handle("limits", () => brain.limits().catch(() => null));
   handle("stop", () => assistant?.stop());
 
-  Menu.setApplicationMenu(menu(settings, characters, chosen));
+  const showMenu = () => Menu.setApplicationMenu(menu(settings, characters, chosen, desktop));
+  if (shown)
+    desktop = new Desktop({
+      url: `${PAGE}/desktop.html`,
+      name,
+      spot: settings.desktop,
+      save(spot) {
+        settings.desktop = spot;
+        save(settingsFile, settings);
+        showMenu();
+      },
+      openChat,
+    });
+  desktop?.goToChat(window.isFocused());
+  showMenu();
   await window.loadURL(`${PAGE}/index.html`);
 }
 
@@ -224,17 +272,22 @@ function createWindow(): BrowserWindow {
     title: "Skinwalker",
     webPreferences: { preload: join(app.getAppPath(), "dist/preload/index.cjs") },
   });
-  window.webContents.on("will-navigate", (event) => event.preventDefault());
-  window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.session.setPermissionRequestHandler((_, __, answer) => answer(false));
   return window;
 }
 
-function menu(settings: Settings, characters: string[], chosen: string | undefined): Menu {
+function menu(settings: Settings, characters: string[], chosen: string | undefined, desktop: Desktop | null): Menu {
   return Menu.buildFromTemplate([
     {
       label: "Skinwalker",
       submenu: [
+        {
+          label: "Show on the desktop",
+          type: "checkbox",
+          checked: !!desktop?.wanted,
+          enabled: !!desktop,
+          click: () => desktop?.show(!desktop.wanted),
+        },
         { label: "Open data folder", click: () => void shell.openPath(data) },
         { type: "separator" },
         {
