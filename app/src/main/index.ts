@@ -174,6 +174,7 @@ async function start(): Promise<void> {
     assistant?.refresh();
     return models();
   });
+  handle("limits", () => brain.limits().catch(() => null));
   handle("stop", () => assistant?.stop());
 
   Menu.setApplicationMenu(menu(settings, characters, chosen));

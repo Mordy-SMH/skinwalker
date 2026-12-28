@@ -3,6 +3,7 @@ import type { Bridge, Shown } from "../bridge.ts";
 import { requestMoment } from "../core/animations.ts";
 import { showAccess } from "./access.ts";
 import { showChats } from "./chats.ts";
+import { showLimits } from "./limits.ts";
 import { showModels } from "./models.ts";
 import { Body, type Activity } from "./body.ts";
 import { Speech } from "./speech.ts";
@@ -109,6 +110,7 @@ form.onsubmit = async (event) => {
   saying = answer;
   const problem = await answer;
   waiting = false;
+  void showLimits();
   send.textContent = "Send";
   if (!speech.talking && !line.textContent) {
     // The last words can still be on their way, and they need a bubble that is on the page.
@@ -143,13 +145,21 @@ input.onkeydown = (event) => {
   if (!waiting) form.requestSubmit();
 };
 
+/** Show what depends on the user's plan. */
+function signedIn(): void {
+  void showModels();
+  void showLimits();
+  // Limits reset, and other apps on the same plan use them too.
+  setInterval(showLimits, 5 * 60_000);
+}
+
 signIn.querySelector("button")!.onclick = async () => {
   const problem = await skinwalker.signIn();
   if (problem) return void bubble("problem", problem);
   signIn.hidden = true;
   form.hidden = false;
   input.focus();
-  void showModels();
+  signedIn();
 };
 
 const state = await skinwalker.state();
@@ -167,7 +177,7 @@ if (state.character) {
   input.placeholder = `Talk to ${state.character.name}`;
   signIn.hidden = state.signedIn;
   form.hidden = !state.signedIn;
-  if (state.signedIn) void showModels();
+  if (state.signedIn) signedIn();
   showChats(state.chats, change);
   try {
     if (await view.load(state.character.url)) {

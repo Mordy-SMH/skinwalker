@@ -57,6 +57,10 @@ The two menus under the message box pick the model and how hard it thinks. The l
 
 Changing model keeps the chat and memory: the next message starts a new conversation that is given the latest part of the chat. Codex's `ultra` and `persistent` levels are left out, because they are for long coding jobs.
 
+## Usage limits
+
+Under the menus you see how much of each ChatGPT plan limit is used and when it resets. The numbers come from ChatGPT, through Codex, and cover everything that uses Codex on your plan, not only this app. They refresh when the app starts, after each reply and every five minutes. If ChatGPT doesn't give them, the app says so and never guesses.
+
 ## What the character can access
 
 Press **Access** in the app to see and change both lists.

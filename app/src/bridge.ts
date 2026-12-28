@@ -1,5 +1,5 @@
 import type { Animations } from "./core/animations.ts";
-import type { Message, Model } from "./core/brain.ts";
+import type { Limit, Message, Model } from "./core/brain.ts";
 import type { ChatList } from "./core/chats.ts";
 import type { Folder } from "./core/folders.ts";
 import type { Piece } from "./core/cues.ts";
@@ -54,6 +54,8 @@ export interface Bridge {
   models(): Promise<Models | null>;
   /** Used from the next message on. */
   useModel(model: string, effort: string): Promise<Models | null>;
+  /** How much of the ChatGPT plan is used, asked fresh each time. Null if ChatGPT can't say. */
+  limits(): Promise<Limit[] | null>;
   // Only the buttons on the Access screen use these. They also resolve to an error message or null.
   decide(id: string, approve: boolean): Promise<string | null>;
   removeCommand(name: string): Promise<string | null>;

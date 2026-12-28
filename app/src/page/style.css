@@ -232,6 +232,46 @@ main {
   padding: 0 var(--edge) 10px;
 }
 
+#limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 6px 16px;
+  padding: 0 calc(var(--edge) + 8px) 12px;
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+#limits small {
+  font-size: inherit;
+}
+
+#limits progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  margin: 3px 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  appearance: none;
+}
+
+#limits ::-webkit-progress-bar {
+  background: var(--raised);
+}
+
+#limits ::-webkit-progress-value {
+  background: var(--quiet);
+}
+
+#limits .nearly span {
+  color: var(--text);
+}
+
+#limits .nearly ::-webkit-progress-value {
+  background: var(--accent);
+}
+
 select {
   min-width: 0;
   padding: 4px 8px;
