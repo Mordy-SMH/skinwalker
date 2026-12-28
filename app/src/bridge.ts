@@ -2,9 +2,10 @@ import type { Animations } from "./core/animations.ts";
 import type { Limit, Message, Model } from "./core/brain.ts";
 import type { ChatList } from "./core/chats.ts";
 import type { Folder } from "./core/folders.ts";
-import type { Piece } from "./core/cues.ts";
+import type { Part } from "./core/narrator.ts";
 import type { Point } from "./core/spot.ts";
 import type { Lists } from "./core/whitelist.ts";
+import type { VoiceStatus } from "./main/voice.ts";
 
 /** What a page needs to show the character. */
 export interface ShownCharacter {
@@ -20,6 +21,7 @@ export interface State {
   problems: string[];
   signedIn: boolean;
   access: Access;
+  voice: VoiceStatus;
   chats: ChatList;
   /** What was said in the open chat. */
   history: Message[];
@@ -51,6 +53,7 @@ export interface Bridge {
   /** These two resolve to an error message, or null if all went well. */
   signIn(): Promise<string | null>;
   say(text: string): Promise<string | null>;
+  /** Cut a reply short, and the voice too. */
   stop(): Promise<void>;
   /** These three can open another chat, which cuts a reply short. */
   newChat(): Promise<Shown>;
@@ -64,6 +67,7 @@ export interface Bridge {
   useModel(model: string, effort: string): Promise<Models | null>;
   /** How much of the ChatGPT plan is used, asked fresh each time. Null if ChatGPT can't say. */
   limits(): Promise<Limit[] | null>;
+  useVoice(on: boolean): Promise<void>;
   // Only the buttons on the Access screen use these. They also resolve to an error message or null.
   decide(id: string, approve: boolean): Promise<string | null>;
   removeCommand(name: string): Promise<string | null>;
@@ -71,9 +75,12 @@ export interface Bridge {
   addFolder(): Promise<string | null>;
   setFolderWrite(path: string, write: boolean): Promise<string | null>;
   removeFolder(path: string): Promise<string | null>;
+  onVoice(listener: (voice: VoiceStatus) => void): void;
   onChats(listener: (chats: ChatList) => void): void;
   onAccess(listener: (access: Access) => void): void;
-  onPiece(listener: (piece: Piece) => void): void;
+  onPart(listener: (part: Part) => void): void;
+  /** Say what is left at once, without a sound. */
+  onHush(listener: () => void): void;
 }
 
 /** What the character on the desktop can do. Preload puts it on `window.desktop`. */
@@ -90,7 +97,9 @@ export interface DesktopBridge {
   drop(): void;
   /** Where the mouse is, from the window's corner. It can be anywhere on the screen. */
   onMouse(listener: (mouse: Point) => void): void;
-  onPiece(listener: (piece: Piece) => void): void;
+  onPart(listener: (part: Part) => void): void;
+  /** Say what is left at once, without a sound. */
+  onHush(listener: () => void): void;
   /** Whether a reply is on its way. */
   onWaiting(listener: (waiting: boolean) => void): void;
 }

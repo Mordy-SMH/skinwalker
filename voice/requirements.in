@@ -1,0 +1,6 @@
+# After a change, run this here:
+#   uv pip compile requirements.in -o requirements.txt --generate-hashes --only-binary :all: --python-version 3.12 --python-platform x86_64-pc-windows-msvc
+omnivoice==0.2.1
+# PyPI's Windows version can't use a graphics card. This one can, the RTX 50 series included.
+torch @ https://download-r2.pytorch.org/whl/cu128/torch-2.8.0%2Bcu128-cp312-cp312-win_amd64.whl#sha256=0ad925202387f4e7314302a1b4f8860fa824357f9b1466d7992bf276370ebcff
+torchaudio @ https://download-r2.pytorch.org/whl/cu128/torchaudio-2.8.0%2Bcu128-cp312-cp312-win_amd64.whl#sha256=cce3a60cd9a97f7360c8f95504ac349311fb7d6b9b826135936764f4de5f782d

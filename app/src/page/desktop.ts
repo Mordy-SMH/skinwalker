@@ -1,6 +1,7 @@
 import { CharacterView } from "../../../character-renderer/src";
 import type { DesktopBridge } from "../bridge.ts";
 import { Body, type Activity } from "./body.ts";
+import { voiceOf } from "./sound.ts";
 import { Speech } from "./speech.ts";
 
 declare global {
@@ -26,18 +27,21 @@ const { url, animations } = await desktop.character();
 await view.load(url);
 const body = new Body(view, animations);
 
-const speech = new Speech({
-  // The words are in the chat.
-  text() {},
-  mood: (name) => view.setExpression(name),
-  gesture: (name) => body.gesture(name),
-  mouth: (visemes) => view.setVisemes(visemes),
-});
-desktop.onPiece((piece) => {
-  speech.add(piece);
-  // No frames are drawn while hidden, so the words would pile up.
-  if (document.hidden) speech.finish();
-});
+const speech = new Speech(
+  {
+    // The words are in the chat.
+    text() {},
+    mood: (name) => view.setExpression(name),
+    gesture: (name) => body.gesture(name),
+    mouth: (visemes) => view.setVisemes(visemes),
+    // This page is muted. The chat plays the same sounds, even when it is closed, and the mouth here follows its own copy.
+    play: voiceOf(view),
+  },
+  () => document.hidden,
+);
+desktop.onPart((part) => speech.add(part));
+desktop.onHush(() => speech.finish());
+document.addEventListener("visibilitychange", () => speech.carryOn());
 let waiting = false;
 desktop.onWaiting((now) => (waiting = now));
 

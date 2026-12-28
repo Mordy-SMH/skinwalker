@@ -7,6 +7,7 @@ import { Assistant } from "../core/assistant.ts";
 import { Chats } from "../core/chats.ts";
 import { Folders } from "../core/folders.ts";
 import { Memory } from "../core/memory.ts";
+import { Narrator, type Part } from "../core/narrator.ts";
 import { save } from "../core/save.ts";
 import type { Spot } from "../core/spot.ts";
 import { Whitelist } from "../core/whitelist.ts";
@@ -14,6 +15,7 @@ import { carryOut } from "./actions.ts";
 import { listCharacters, readCharacter, type Pack } from "./characters.ts";
 import { CodexBrain } from "./codex.ts";
 import { Desktop } from "./desktop.ts";
+import { Voice } from "./voice.ts";
 
 /** settings.json. Every entry is optional. */
 interface Settings {
@@ -22,6 +24,8 @@ interface Settings {
   model?: string;
   effort?: string;
   desktop?: Spot;
+  /** False once the user has turned it off. */
+  voice?: boolean;
 }
 
 const PAGE = "app://skinwalker";
@@ -115,6 +119,36 @@ async function start(): Promise<void> {
   const chats: Chats = new Chats(kept, () => window.webContents.send("chats", chats.list()));
   const assistant = character && new Assistant(brain, memory, chats, character, [whitelist, folders]);
 
+  const voice = new Voice({
+    folder: join(app.getAppPath(), "../voice"),
+    character: join(charactersFolder, chosen ?? "nobody"),
+    name,
+    log: join(data, "voice.log"),
+    changed(status) {
+      window.webContents.send("voice", status);
+      desktop?.refreshMenu();
+    },
+  });
+  app.on("will-quit", () => voice.close());
+  /** Turns the reply on its way into sound, if there is a voice. */
+  let narrator: Narrator | null = null;
+  const show = (part: Part) => {
+    window.webContents.send("part", part);
+    desktop?.send("part", part);
+  };
+  /** Go on without a sound, from this moment. */
+  const hush = () => {
+    narrator?.hush();
+    window.webContents.send("hush");
+    desktop?.send("hush");
+  };
+  const useVoice = (on: boolean) => {
+    if (!on) hush();
+    settings.voice = on;
+    save(settingsFile, settings);
+    voice.turn(on);
+  };
+
   const handle = (channel: string, act: (argument: unknown) => unknown) =>
     ipcMain.handle(channel, (event, argument) => {
       if (event.senderFrame?.origin !== PAGE) throw new Error("Not allowed.");
@@ -139,6 +173,7 @@ async function start(): Promise<void> {
       problems: found,
       signedIn,
       access: access(),
+      voice: voice.status,
       chats: chats.list(),
       history: chats.open.recent(SHOWN),
     };
@@ -146,12 +181,12 @@ async function start(): Promise<void> {
   handle("signIn", () => problemWith(brain.signIn()));
   handle("say", (text) => {
     if (!assistant || typeof text !== "string" || !text.trim()) return "There is nobody to talk to.";
+    // The last reply can still be heard.
+    hush();
     desktop?.send("waiting", true);
-    const reply = assistant.say(text.trim(), (piece) => {
-      window.webContents.send("piece", piece);
-      desktop?.send("piece", piece);
-    });
-    return problemWith(reply.finally(() => desktop?.send("waiting", false)));
+    const telling = (narrator = voice.status.state === "on" ? new Narrator((words) => voice.speak(words), show) : null);
+    const reply = assistant.say(text.trim(), (piece) => (telling ? telling.add(piece) : show(piece)));
+    return problemWith(reply.finally(() => telling?.end()).finally(() => desktop?.send("waiting", false)));
   });
   /** Change the chats, and say what to show if that opened another one. */
   const changeChats = async (work: () => void | Promise<void>): Promise<Shown> => {
@@ -159,7 +194,10 @@ async function start(): Promise<void> {
     const problem = await attempt(work);
     return { chats: chats.list(), ...(problem && { problem }), ...(chats.open !== before && { history: chats.open.recent(SHOWN) }) };
   };
-  const leave = (change: () => void) => (assistant ? assistant.leave(change) : change());
+  const leave = (change: () => void) => {
+    hush();
+    return assistant ? assistant.leave(change) : change();
+  };
   handle("newChat", () => changeChats(() => leave(() => chats.start())));
   handle("openChat", (id) => changeChats(() => leave(() => chats.switchTo(String(id)))));
   handle("deleteChat", (id) => {
@@ -209,7 +247,11 @@ async function start(): Promise<void> {
     return models();
   });
   handle("limits", () => brain.limits().catch(() => null));
-  handle("stop", () => assistant?.stop());
+  handle("stop", () => {
+    hush();
+    return assistant?.stop();
+  });
+  handle("useVoice", (on) => useVoice(on === true));
 
   const showMenu = () => Menu.setApplicationMenu(menu(settings, characters, chosen, desktop));
   if (shown)
@@ -223,7 +265,10 @@ async function start(): Promise<void> {
         showMenu();
       },
       openChat,
+      hasVoice: () => voice.status.state !== "off",
+      useVoice,
     });
+  if (settings.voice !== false && !voice.missing) voice.turn(true);
   desktop?.goToChat(window.isFocused());
   showMenu();
   await window.loadURL(`${PAGE}/index.html`);
@@ -270,7 +315,7 @@ function createWindow(): BrowserWindow {
     autoHideMenuBar: true,
     backgroundColor: "#15161b",
     title: "Skinwalker",
-    webPreferences: { preload: join(app.getAppPath(), "dist/preload/index.cjs") },
+    webPreferences: { preload: join(app.getAppPath(), "dist/preload/index.cjs"), autoplayPolicy: "no-user-gesture-required" },
   });
   window.webContents.session.setPermissionRequestHandler((_, __, answer) => answer(false));
   return window;

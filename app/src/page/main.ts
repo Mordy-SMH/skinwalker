@@ -6,7 +6,9 @@ import { showChats } from "./chats.ts";
 import { showLimits } from "./limits.ts";
 import { showModels } from "./models.ts";
 import { Body, type Activity } from "./body.ts";
+import { voiceOf } from "./sound.ts";
 import { Speech } from "./speech.ts";
+import { showVoice } from "./voice.ts";
 
 declare global {
   interface Window {
@@ -40,19 +42,23 @@ function bubble(kind: "user" | "character" | "problem", text = ""): HTMLParagrap
 new ResizeObserver(() => (chat.scrollTop = chat.scrollHeight)).observe(chat);
 
 let line: HTMLParagraphElement | null = null;
-const speech = new Speech({
-  text(more) {
-    line ??= bubble("character");
-    line.textContent = (line.textContent + more).trimStart();
-    chat.scrollTop = chat.scrollHeight;
+const speech = new Speech(
+  {
+    text(more) {
+      line ??= bubble("character");
+      line.textContent = (line.textContent + more).trimStart();
+      chat.scrollTop = chat.scrollHeight;
+    },
+    mood: (name) => body && view.setExpression(name),
+    gesture: (name) => body?.gesture(name),
+    mouth: (visemes) => body && view.setVisemes(visemes),
+    play: voiceOf(view),
   },
-  mood: (name) => body && view.setExpression(name),
-  gesture: (name) => body?.gesture(name),
-  mouth: (visemes) => body && view.setVisemes(visemes),
-});
-skinwalker.onPiece((piece) => speech.add(piece));
-// Nothing is typed out while the window is hidden, so catch up.
-document.addEventListener("visibilitychange", () => document.hidden || speech.finish());
+  () => document.hidden,
+);
+skinwalker.onPart((part) => speech.add(part));
+skinwalker.onHush(() => speech.finish());
+document.addEventListener("visibilitychange", () => speech.carryOn());
 
 let waiting = false;
 let saying: Promise<unknown> = Promise.resolve();
@@ -67,6 +73,9 @@ function activity(now: number): Activity {
   if (waiting) return "thinking";
   return input.value && now - typedAt < 5000 ? "typing" : "idle";
 }
+
+/** Whether the button stops the character, instead of sending a message. */
+const canStop = (): boolean => waiting || (speech.audible && !input.value.trim());
 
 /** Notice when a reply starts and ends. */
 function followReply(now: number): void {
@@ -86,13 +95,15 @@ requestAnimationFrame(function frame(now) {
   followReply(now);
   speech.update(seconds);
   body?.update(activity(now), seconds);
+  const label = canStop() ? "Stop" : "Send";
+  if (send.textContent !== label) send.textContent = label;
   last = now;
   requestAnimationFrame(frame);
 });
 
 form.onsubmit = async (event) => {
   event.preventDefault();
-  if (waiting) {
+  if (canStop()) {
     // Cut short, so there is no end of a reply to notice.
     reply = "none";
     speech.finish();
@@ -107,13 +118,11 @@ form.onsubmit = async (event) => {
   waiting = true;
   reply = "coming";
   body?.moment("message_sent");
-  send.textContent = "Stop";
   const answer = skinwalker.say(text);
   saying = answer;
   const problem = await answer;
   waiting = false;
   void showLimits();
-  send.textContent = "Send";
   if (!speech.talking && !line.textContent) {
     // The last words can still be on their way, and they need a bubble that is on the page.
     line.remove();
@@ -165,6 +174,7 @@ signIn.querySelector("button")!.onclick = async () => {
 };
 
 const state = await skinwalker.state();
+showVoice(state.voice, (problem) => bubble("problem", problem));
 showAccess(state.access, state.character?.name ?? "The assistant");
 let access = state.access;
 skinwalker.onAccess((changed) => {
