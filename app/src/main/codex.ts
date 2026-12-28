@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { BrainError, type Brain, type Model, type Session } from "../core/brain.ts";
+import { BrainError, type Brain, type Limit, type Model, type Session } from "../core/brain.ts";
 
 export interface CodexOptions {
   /** Where Codex keeps the ChatGPT sign-in. Separate from any Codex the user has already. */
@@ -100,6 +100,24 @@ export class CodexBrain implements Brain {
       cursor = page.nextCursor;
     } while (cursor);
     return models;
+  }
+
+  /** How much of the plan is used. Everything that uses Codex on this plan counts, not only this app. */
+  async limits(): Promise<Limit[]> {
+    const { rateLimits, rateLimitsByLimitId } = await this.request("account/rateLimits/read", { excludeResetCreditDetails: true });
+    const windows = ({ primary, secondary }: Json, name?: string): Limit[] =>
+      [primary, secondary].filter(Boolean).map(({ usedPercent, windowDurationMins, resetsAt }: Json) => ({
+        ...(name && { name }),
+        ...(windowDurationMins && { minutes: windowDurationMins }),
+        used: usedPercent,
+        ...(resetsAt && { resetsAt: resetsAt * 1000 }),
+      }));
+    // Some models have a limit of their own. It matters once it is being used.
+    const others = Object.entries<Json>(rateLimitsByLimitId ?? {}).filter(([id]) => id !== (rateLimits.limitId ?? "codex"));
+    return [
+      ...windows(rateLimits),
+      ...others.flatMap(([id, limit]) => windows(limit, limit.limitName ?? id)).filter(({ used }) => used > 0),
+    ];
   }
 
   /** Use another model from the next conversation on. Leave both out for the plan's default. */
@@ -200,7 +218,7 @@ export class CodexBrain implements Brain {
     // "auto" keeps the sign-in in the Windows credential store when it can.
     // Codex would also download plugins in the background, which nothing here can use.
     const features = "[features]\nplugins = false\nremote_plugin = false\napps = false";
-    writeFileSync(join(folder, "config.toml"), `cli_auth_credentials_store = "auto"\n${features}\n${config}`);
+    writeFileSync(join(folder, "config.toml"), `cli_auth_credentials_store = "auto"\n${config}\n${features}`);
 
     const env: NodeJS.ProcessEnv = { ...process.env, CODEX_HOME: folder };
     // Plan only: a key lying around on the PC must never be billed.

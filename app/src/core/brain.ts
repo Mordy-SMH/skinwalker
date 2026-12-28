@@ -33,5 +33,17 @@ export interface Model {
   isDefault: boolean;
 }
 
+/** One of the plan's usage limits, as the provider reports it. */
+export interface Limit {
+  /** Set when the limit is for something other than the plan as a whole. */
+  name?: string;
+  /** How long the limit's window is. */
+  minutes?: number;
+  /** Percent. */
+  used: number;
+  /** Milliseconds since 1970. */
+  resetsAt?: number;
+}
+
 /** An error whose message is written for the user. */
 export class BrainError extends Error {}

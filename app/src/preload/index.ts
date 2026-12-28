@@ -12,6 +12,7 @@ const bridge: Bridge = {
   renameChat: (id, name) => ipcRenderer.invoke("renameChat", { id, name }),
   models: () => ipcRenderer.invoke("models"),
   useModel: (model, effort) => ipcRenderer.invoke("useModel", { model, effort }),
+  limits: () => ipcRenderer.invoke("limits"),
   decide: (id, approve) => ipcRenderer.invoke("decide", { id, approve }),
   removeCommand: (name) => ipcRenderer.invoke("removeCommand", name),
   addFolder: () => ipcRenderer.invoke("addFolder"),

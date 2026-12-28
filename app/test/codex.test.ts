@@ -1,4 +1,6 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -123,6 +125,66 @@ test("earlier messages are handed over", async () => {
 test("a used-up plan is explained", async () => {
   const { reply } = await setUp([{ fail: "usage_limit_reached" }]);
   await expect(reply("hi")).rejects.toThrow("ChatGPT plan's limit is used up");
+});
+
+/** Codex signed in to a stand-in for ChatGPT that gives this answer about usage. */
+async function signedInTo(usage: object | null) {
+  const server = createServer((request, response) => {
+    if (!usage || !request.url?.endsWith("/usage")) return void response.writeHead(404).end();
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(usage));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  const folder = mkdtempSync(join(homedir(), ".skinwalker-test-"));
+  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const account = { chatgpt_account_id: "test", chatgpt_plan_type: "plus" };
+  const token = [{ alg: "none" }, { exp: 4e9, "https://api.openai.com/auth": account }, {}].map(part).join(".");
+  const tokens = { id_token: token, access_token: token, refresh_token: "test", account_id: "test" };
+  writeFileSync(
+    join(folder, "auth.json"),
+    JSON.stringify({ auth_mode: "chatgpt", tokens, last_refresh: new Date().toISOString() }),
+  );
+  const config = `chatgpt_base_url = "http://127.0.0.1:${port}/backend-api"`;
+  const brain = new CodexBrain({ folder, config, openBrowser: () => {} });
+  cleanup.push(async () => {
+    await brain.close();
+    server.close();
+    rmSync(folder, { recursive: true, force: true });
+  });
+  return brain;
+}
+
+const usageOf = (used_percent: number, limit_window_seconds: number, reset_at: number) => ({
+  used_percent,
+  limit_window_seconds,
+  reset_after_seconds: 60,
+  reset_at,
+});
+
+test("the plan's limits are passed on as ChatGPT gives them", async () => {
+  const limit = (primary_window: object, secondary_window: object | null = null) => ({
+    allowed: true,
+    limit_reached: false,
+    primary_window,
+    secondary_window,
+  });
+  const brain = await signedInTo({
+    plan_type: "plus",
+    rate_limit: limit(usageOf(42, 18_000, 1_800_000_000), usageOf(7, 604_800, 1_800_500_000)),
+    additional_rate_limits: [
+      { limit_name: "Big model", metered_feature: "big", rate_limit: limit(usageOf(5, 18_000, 1_800_000_000)) },
+      { limit_name: "Unused", metered_feature: "unused", rate_limit: limit(usageOf(0, 18_000, 1_800_000_000)) },
+    ],
+  });
+  expect(await brain.limits()).toEqual([
+    { minutes: 300, used: 42, resetsAt: 1_800_000_000_000 },
+    { minutes: 10_080, used: 7, resetsAt: 1_800_500_000_000 },
+    { name: "Big model", minutes: 300, used: 5, resetsAt: 1_800_000_000_000 },
+  ]);
+});
+
+test("limits ChatGPT doesn't give are an error, not a guess", async () => {
+  await expect((await signedInTo(null)).limits()).rejects.toThrow("rate limits");
 });
 
 test("API keys can't be used", async () => {
