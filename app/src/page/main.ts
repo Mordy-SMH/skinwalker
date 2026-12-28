@@ -1,7 +1,8 @@
 import { CharacterView } from "../../../character-renderer/src";
-import type { Bridge } from "../bridge.ts";
+import type { Bridge, Shown } from "../bridge.ts";
 import { requestMoment } from "../core/animations.ts";
 import { showAccess } from "./access.ts";
+import { showChats } from "./chats.ts";
 import { showModels } from "./models.ts";
 import { Body, type Activity } from "./body.ts";
 import { Speech } from "./speech.ts";
@@ -51,6 +52,7 @@ const speech = new Speech({
 skinwalker.onPiece((piece) => speech.add(piece));
 
 let waiting = false;
+let saying: Promise<unknown> = Promise.resolve();
 let typedAt = -Infinity;
 let talkedAt = -Infinity;
 let reply: "none" | "coming" | "started" = "none";
@@ -103,7 +105,9 @@ form.onsubmit = async (event) => {
   reply = "coming";
   body?.moment("message_sent");
   send.textContent = "Stop";
-  const problem = await skinwalker.say(text);
+  const answer = skinwalker.say(text);
+  saying = answer;
+  const problem = await answer;
   waiting = false;
   send.textContent = "Send";
   if (!speech.talking && !line.textContent) {
@@ -117,6 +121,22 @@ form.onsubmit = async (event) => {
     body?.moment("problem");
   }
 };
+/** Carry out a change to the chats, and put the open chat on screen if it is another one now. */
+async function change(work: Promise<Shown>): Promise<void> {
+  const { problem, history } = await work;
+  if (history) {
+    // The end of a reply that was cut short still belongs to the old chat.
+    await saying;
+    reply = "none";
+    speech.finish();
+    line = null;
+    chat.replaceChildren();
+    for (const { from, text } of history) bubble(from, text);
+    input.focus();
+  }
+  if (problem) bubble("problem", problem);
+}
+
 input.onkeydown = (event) => {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
   event.preventDefault();
@@ -148,6 +168,7 @@ if (state.character) {
   signIn.hidden = state.signedIn;
   form.hidden = !state.signedIn;
   if (state.signedIn) void showModels();
+  showChats(state.chats, change);
   try {
     if (await view.load(state.character.url)) {
       body = new Body(view, state.character.animations);

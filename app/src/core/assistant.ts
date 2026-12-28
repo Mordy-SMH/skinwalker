@@ -1,4 +1,5 @@
 import type { Brain } from "./brain.ts";
+import type { Chat, Chats } from "./chats.ts";
 import { CueReader, gestureTag, moodTag, type Piece } from "./cues.ts";
 import type { Memory } from "./memory.ts";
 import type { Tool, Toolbox, ToolResult } from "./tools.ts";
@@ -20,7 +21,9 @@ const CARRIED_OVER = 20_000;
 /** Ties the parts together: brain, memory and toolboxes on one side, whoever shows the character on the other. */
 export class Assistant {
   private used = Infinity;
-  private busy = false;
+  /** The reply on its way, if any. It settles without an error. */
+  private replying: Promise<void> | null = null;
+  private leaving = false;
   private readonly toolboxes: Toolbox[];
   private readonly owners = new Map<string, Toolbox>();
   private readonly tools: Tool[];
@@ -28,6 +31,7 @@ export class Assistant {
   constructor(
     private readonly brain: Brain,
     private readonly memory: Memory,
+    private readonly chats: Chats,
     private readonly character: Character,
     toolboxes: Toolbox[] = [],
     private readonly now: () => Date = () => new Date(),
@@ -42,13 +46,36 @@ export class Assistant {
   }
 
   /** Say something to the character. Their reply arrives through `show`, piece by piece. */
-  async say(text: string, show: (piece: Piece) => void): Promise<void> {
-    if (this.busy) throw new Error("The last reply isn't finished yet.");
-    this.busy = true;
+  say(text: string, show: (piece: Piece) => void): Promise<void> {
+    if (this.replying || this.leaving) return Promise.reject(new Error("The last reply isn't finished yet."));
+    const work = this.answer(this.chats.open, text, show);
+    const over = () => void (this.replying = null);
+    this.replying = work.then(over, over);
+    return work;
+  }
+
+  /** Change which chat is open. A reply that is still coming is cut short, and what there is of it stays in its own chat. */
+  async leave(change: () => void): Promise<void> {
+    this.leaving = true;
+    try {
+      if (this.replying) {
+        await this.brain.stop().catch(() => {});
+        await this.replying;
+      }
+      change();
+    } finally {
+      this.leaving = false;
+      this.refresh();
+    }
+  }
+
+  private async answer(chat: Chat, text: string, show: (piece: Piece) => void): Promise<void> {
     let reply = "";
     try {
-      if (this.used > FULL) await this.begin();
-      this.memory.add({ from: "user", text });
+      if (this.used > FULL) await this.begin(chat);
+      chat.add({ from: "user", text });
+      // The user went to another chat before the brain was ready.
+      if (this.leaving) return;
       const { moods, gestures } = this.character;
       const cues = new CueReader(moods, gestures, (piece) => {
         if (piece.type === "text") reply += piece.text;
@@ -62,13 +89,12 @@ export class Assistant {
       this.used = Infinity;
       throw error;
     } finally {
-      if (reply.trim()) this.memory.add({ from: "character", text: reply.trim() });
+      if (reply.trim()) chat.add({ from: "character", text: reply.trim() });
       this.used += text.length + reply.length;
-      this.busy = false;
     }
   }
 
-  /** Start the next message in a new conversation that picks up from memory, such as after changing model. */
+  /** Have the brain start afresh from the open chat at the next message, such as after changing model. */
   refresh(): void {
     this.used = Infinity;
   }
@@ -77,8 +103,8 @@ export class Assistant {
     return this.brain.stop();
   }
 
-  private async begin(): Promise<void> {
-    const history = this.memory.recent(CARRIED_OVER);
+  private async begin(chat: Chat): Promise<void> {
+    const history = chat.recent(CARRIED_OVER);
     await this.brain.begin({
       instructions: this.instructions(),
       tools: this.tools,
@@ -109,6 +135,7 @@ export class Assistant {
         : []),
       "You can act only through your tools. Never say you did something unless its tool said it worked, and never pretend to see what is on the PC.",
       ...this.toolboxes.flatMap((box) => box.about?.() ?? []),
+      "The user can have several chats with you, and you see only this one. What you remember is the same in all of them.",
       "Each message starts with the current time, and sometimes news from the app. Only mention the time when it matters.",
       facts.length
         ? `What you remember:\n${facts.map((fact) => `- ${fact}`).join("\n")}`

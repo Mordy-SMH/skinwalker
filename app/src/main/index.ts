@@ -2,8 +2,9 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, shell } from "electron";
-import type { Access, Models, State } from "../bridge.ts";
+import type { Access, Models, Shown, State } from "../bridge.ts";
 import { Assistant } from "../core/assistant.ts";
+import { Chats } from "../core/chats.ts";
 import { Folders } from "../core/folders.ts";
 import { Memory } from "../core/memory.ts";
 import { save } from "../core/save.ts";
@@ -21,6 +22,8 @@ interface Settings {
 }
 
 const PAGE = "app://skinwalker";
+/** Characters of a chat the page shows. */
+const SHOWN = 200_000;
 
 // Tests point this at an empty folder.
 if (process.env.SKINWALKER_DATA) app.setPath("userData", resolve(process.env.SKINWALKER_DATA));
@@ -84,8 +87,10 @@ async function start(): Promise<void> {
     provider: process.env.SKINWALKER_CODEX_PROVIDER,
   });
   app.on("will-quit", () => void brain.close());
-  const memory = new Memory(join(data, "memory", chosen ?? "nobody"));
-  const assistant = character && new Assistant(brain, memory, character, [whitelist, folders]);
+  const kept = join(data, "memory", chosen ?? "nobody");
+  const memory = new Memory(kept);
+  const chats: Chats = new Chats(kept, () => window.webContents.send("chats", chats.list()));
+  const assistant = character && new Assistant(brain, memory, chats, character, [whitelist, folders]);
 
   const handle = (channel: string, act: (argument: unknown) => unknown) =>
     ipcMain.handle(channel, (event, argument) => {
@@ -105,13 +110,31 @@ async function start(): Promise<void> {
       problems: found,
       signedIn,
       access: access(),
-      history: memory.recent(4000),
+      chats: chats.list(),
+      history: chats.open.recent(SHOWN),
     };
   });
   handle("signIn", () => problemWith(brain.signIn()));
   handle("say", (text) => {
     if (!assistant || typeof text !== "string" || !text.trim()) return "There is nobody to talk to.";
     return problemWith(assistant.say(text.trim(), (piece) => window.webContents.send("piece", piece)));
+  });
+  /** Change the chats, and say what to show if that opened another one. */
+  const changeChats = async (work: () => void | Promise<void>): Promise<Shown> => {
+    const before = chats.open;
+    const problem = await attempt(work);
+    return { chats: chats.list(), ...(problem && { problem }), ...(chats.open !== before && { history: chats.open.recent(SHOWN) }) };
+  };
+  const leave = (change: () => void) => (assistant ? assistant.leave(change) : change());
+  handle("newChat", () => changeChats(() => leave(() => chats.start())));
+  handle("openChat", (id) => changeChats(() => leave(() => chats.switchTo(String(id)))));
+  handle("deleteChat", (id) => {
+    const remove = () => chats.remove(String(id));
+    return changeChats(() => (id === chats.open.id ? leave(remove) : remove()));
+  });
+  handle("renameChat", (choice) => {
+    const { id, name } = choice as { id: string; name: string };
+    return changeChats(() => chats.rename(String(id), String(name)));
   });
   // Only the buttons on the Access screen send these.
   handle("decide", (choice) => {

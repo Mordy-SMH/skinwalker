@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { Assistant } from "../src/core/assistant.ts";
 import type { Brain, Session } from "../src/core/brain.ts";
+import { Chats } from "../src/core/chats.ts";
 import { Memory } from "../src/core/memory.ts";
 import { CueReader, type Piece } from "../src/core/cues.ts";
 import { readAnimations, requestMoment, type Animations } from "../src/core/animations.ts";
@@ -186,37 +187,108 @@ test("changes to the command requests become moments", () => {
 });
 
 describe("memory", () => {
-  test("facts and chat survive a restart", async () => {
+  test("facts survive a restart", async () => {
     const folder = temporary();
     const before = new Memory(folder);
     await before.call("remember", { fact: "Likes tea" });
     await before.call("remember", { fact: "Hates mornings" });
     await before.call("forget", { fact: "Likes tea" });
-    before.add({ from: "user", text: "one" });
-    before.add({ from: "character", text: "two" });
-    const after = new Memory(folder);
-    expect(after.facts).toEqual(["Hates mornings"]);
-    expect(after.recent(100)).toHaveLength(2);
-    expect(after.recent(4)).toEqual([{ from: "character", text: "two" }]);
+    expect(new Memory(folder).facts).toEqual(["Hates mornings"]);
+  });
+});
+
+describe("chats", () => {
+  const user = (text: string) => ({ from: "user" as const, text });
+  const titles = (chats: Chats) => chats.list().all.map((chat) => chat.title);
+
+  test("the one chat from before is still there and open", () => {
+    const folder = temporary();
+    writeFileSync(join(folder, "chat.jsonl"), `${JSON.stringify(user("old times"))}\n{"from":"us`);
+    for (const chats of [new Chats(folder), new Chats(folder)]) {
+      expect(titles(chats)).toEqual(["old times"]);
+      expect(chats.open.recent(100)).toEqual([user("old times")]);
+    }
+    expect(existsSync(join(folder, "chat.jsonl"))).toBe(false);
+  });
+
+  test("chats, their names and the open one survive a restart", () => {
+    const folder = temporary();
+    const before = new Chats(folder);
+    before.open.add(user("one"));
+    before.open.add({ from: "character", text: "two" });
+    const first = before.open.id;
+    before.rename(first, "  Numbers\n");
+    before.start();
+    before.open.add(user("other"));
+    before.switchTo(first);
+    const after = new Chats(folder);
+    expect(after.open.id).toBe(first);
+    expect(after.open.recent(100)).toHaveLength(2);
+    expect(after.open.recent(4)).toEqual([{ from: "character", text: "two" }]);
+    expect(titles(after).sort()).toEqual(["Numbers", "other"]);
+  });
+
+  test("a chat nothing was said in leaves nothing behind", () => {
+    const folder = temporary();
+    const chats = new Chats(folder);
+    chats.open.add(user("one"));
+    chats.start();
+    const { id } = chats.open;
+    chats.start();
+    expect(chats.open.id).toBe(id);
+    expect(titles(chats)).toEqual(["one"]);
+    expect(readdirSync(join(folder, "chats"))).toHaveLength(1);
+  });
+
+  test("deleting removes the file and opens another", () => {
+    const folder = temporary();
+    const chats = new Chats(folder);
+    chats.open.add(user("one"));
+    const first = chats.open.id;
+    chats.start();
+    chats.open.add(user("two"));
+    chats.remove(chats.open.id);
+    expect(chats.open.id).toBe(first);
+    chats.remove(first);
+    expect(chats.open.empty).toBe(true);
+    expect(chats.list().all).toEqual([]);
+    expect(readdirSync(join(folder, "chats"))).toEqual([]);
+  });
+
+  test("an id that isn't a chat is refused", () => {
+    const folder = temporary();
+    writeFileSync(join(folder, "keep.jsonl"), "x");
+    const chats = new Chats(folder);
+    for (const work of [() => chats.remove("../keep"), () => chats.switchTo("../keep"), () => chats.rename("", "a")])
+      expect(work).toThrow("gone");
+    expect(existsSync(join(folder, "keep.jsonl"))).toBe(true);
+  });
+
+  test("a damaged index costs the names, not the chats", () => {
+    const folder = temporary();
+    new Chats(folder).open.add(user("one"));
+    writeFileSync(join(folder, "chats.json"), "{");
+    expect(titles(new Chats(folder))).toEqual(["one"]);
   });
 });
 
 describe("assistant", () => {
-  function setUp(script: (session: Session, say: (text: string) => void) => Promise<void> | void) {
+  function setUp(script: (session: Session, say: (text: string) => void) => Promise<void> | void, stop = () => {}) {
     let session: Session;
     const begin = vi.fn(async (given: Session) => void (session = given));
-    const brain: Brain = { begin, reply: async (_, say) => script(session, say), stop: async () => {} };
-    const memory = new Memory(temporary());
+    const brain: Brain = { begin, reply: async (_, say) => script(session, say), stop: async () => stop() };
+    const folder = temporary();
+    const [memory, chats] = [new Memory(folder), new Chats(folder)];
     const character = { name: "Pip", persona: "A small robot.", moods: ["neutral", "happy"], gestures: ["nod"] };
-    return { memory, begin, assistant: new Assistant(brain, memory, character) };
+    return { memory, chats, begin, assistant: new Assistant(brain, memory, chats, character) };
   }
 
   test("strips moods from what it keeps", async () => {
-    const { assistant, memory } = setUp((_, say) => say("[happy] Hi!"));
+    const { assistant, chats } = setUp((_, say) => say("[happy] Hi!"));
     const pieces: Piece[] = [];
     await assistant.say("hello", (piece) => pieces.push(piece));
     expect(pieces[0]).toEqual({ type: "mood", mood: "happy" });
-    expect(memory.recent(100)).toEqual([
+    expect(chats.open.recent(100)).toEqual([
       { from: "user", text: "hello" },
       { from: "character", text: "Hi!" },
     ]);
@@ -253,6 +325,45 @@ describe("assistant", () => {
     assistant.refresh();
     await assistant.say("two", () => {});
     expect(begin.mock.calls[1]![0].history.map((message) => message.text)).toEqual(["one", "Hi."]);
+  });
+
+  test("each chat has its own history, and memory is shared", async () => {
+    const { assistant, chats, memory, begin } = setUp((_, say) => say("Hi."));
+    await assistant.say("one", () => {});
+    const first = chats.open.id;
+    await memory.call("remember", { fact: "Likes tea" });
+    await assistant.leave(() => chats.start());
+    await assistant.say("two", () => {});
+    expect(begin.mock.calls[1]![0].history).toEqual([]);
+    expect(begin.mock.calls[1]![0].instructions).toContain("Likes tea");
+    await assistant.leave(() => chats.switchTo(first));
+    await assistant.say("three", () => {});
+    expect(begin.mock.calls[2]![0].history.map((message) => message.text)).toEqual(["one", "Hi."]);
+  });
+
+  test("leaving during a reply keeps it in its own chat", async () => {
+    let stop = () => {};
+    const { assistant, chats } = setUp(
+      (_, say) => (say("Well"), new Promise<void>((resolve) => (stop = resolve))),
+      () => stop(),
+    );
+    const reply = assistant.say("one", () => {});
+    await vi.waitFor(() => expect(chats.open.empty).toBe(false));
+    const old = chats.open;
+    await assistant.leave(() => chats.start());
+    await reply;
+    expect(old.recent(100).map((message) => message.text)).toEqual(["one", "Well"]);
+    expect(chats.open.empty).toBe(true);
+  });
+
+  test("leaving before the brain is ready doesn't wait for a reply", async () => {
+    const reply = vi.fn();
+    const { assistant, chats } = setUp(reply);
+    const said = assistant.say("one", () => {});
+    await assistant.leave(() => chats.start());
+    await said;
+    expect(reply).not.toHaveBeenCalled();
+    expect(chats.list().all.map((chat) => chat.title)).toEqual(["one"]);
   });
 
   test("an unknown tool is refused", async () => {

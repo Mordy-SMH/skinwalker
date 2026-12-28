@@ -1,5 +1,6 @@
 import type { Animations } from "./core/animations.ts";
 import type { Message, Model } from "./core/brain.ts";
+import type { ChatList } from "./core/chats.ts";
 import type { Folder } from "./core/folders.ts";
 import type { Piece } from "./core/cues.ts";
 import type { Lists } from "./core/whitelist.ts";
@@ -11,7 +12,18 @@ export interface State {
   problems: string[];
   signedIn: boolean;
   access: Access;
+  chats: ChatList;
+  /** What was said in the open chat. */
   history: Message[];
+}
+
+/** What a change to the chats led to. */
+export interface Shown {
+  chats: ChatList;
+  /** What went wrong, in words. */
+  problem?: string;
+  /** What was said in the chat that is open now, if that is another one than before. */
+  history?: Message[];
 }
 
 export interface Models {
@@ -32,6 +44,12 @@ export interface Bridge {
   signIn(): Promise<string | null>;
   say(text: string): Promise<string | null>;
   stop(): Promise<void>;
+  /** These three can open another chat, which cuts a reply short. */
+  newChat(): Promise<Shown>;
+  openChat(id: string): Promise<Shown>;
+  deleteChat(id: string): Promise<Shown>;
+  /** An empty name brings back the chat's first words. */
+  renameChat(id: string, name: string): Promise<Shown>;
   /** What the user can switch to, asked fresh each time, and what is in use. Null if Codex can't say. */
   models(): Promise<Models | null>;
   /** Used from the next message on. */
@@ -43,6 +61,7 @@ export interface Bridge {
   addFolder(): Promise<string | null>;
   setFolderWrite(path: string, write: boolean): Promise<string | null>;
   removeFolder(path: string): Promise<string | null>;
+  onChats(listener: (chats: ChatList) => void): void;
   onAccess(listener: (access: Access) => void): void;
   onPiece(listener: (piece: Piece) => void): void;
 }
