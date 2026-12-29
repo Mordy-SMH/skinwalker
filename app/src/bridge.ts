@@ -80,7 +80,8 @@ export interface Bridge {
   state(): Promise<State>;
   /** These two resolve to an error message, or null if all went well. */
   signIn(): Promise<string | null>;
-  say(text: string): Promise<string | null>;
+  /** The pictures are PNG or JPEG. */
+  say(text: string, pictures: Uint8Array[]): Promise<string | null>;
   /** Let the character speak up about what came up. Resolves like `say`. */
   tellNews(): Promise<string | null>;
   /** Cut a reply short, and the voice too. */

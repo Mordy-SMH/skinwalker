@@ -3,6 +3,8 @@ import type { Tool, ToolResult } from "./tools.ts";
 export interface Message {
   from: "user" | "character";
   text: string;
+  /** Pictures sent along. What the strings are depends on who holds the message: an address from Chats, or a file for a brain. */
+  pictures?: string[];
 }
 
 export interface Session {
@@ -17,8 +19,8 @@ export interface Session {
 export interface Brain {
   /** Start a conversation, dropping the current one. */
   begin(session: Session): Promise<void>;
-  /** Send a message and stream the reply. Resolves when the reply is over. */
-  reply(text: string, onText: (text: string) => void): Promise<void>;
+  /** Send a message, with the files of any pictures, and stream the reply. Resolves when the reply is over. */
+  reply(text: string, onText: (text: string) => void, pictures?: string[]): Promise<void>;
   /** Cut the current reply short. */
   stop(): Promise<void>;
 }

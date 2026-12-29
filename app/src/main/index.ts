@@ -11,6 +11,7 @@ import { Folders } from "../core/folders.ts";
 import { Memory } from "../core/memory.ts";
 import type { Piece } from "../core/cues.ts";
 import { Narrator, type Part } from "../core/narrator.ts";
+import { readPictures } from "../core/pictures.ts";
 import { save } from "../core/save.ts";
 import type { Spot } from "../core/spot.ts";
 import { readSettings as readAgentSettings, Tasks, type AgentSettings } from "../core/tasks.ts";
@@ -75,7 +76,8 @@ async function start(): Promise<void> {
   const characters = listCharacters(charactersFolder);
   const chosen = settings.character ?? characters[0];
 
-  serve({ "/characters/": charactersFolder, "/": join(app.getAppPath(), "dist/page") });
+  const kept = join(data, "memory", chosen ?? "nobody");
+  serve({ "/characters/": charactersFolder, "/pictures/": join(kept, "chats"), "/": join(app.getAppPath(), "dist/page") });
   const window = createWindow();
   /** Null when there is no character to show. */
   let desktop: Desktop | null = null;
@@ -186,7 +188,6 @@ async function start(): Promise<void> {
   });
   if (todos.problem) problems.push(todos.problem);
 
-  const kept = join(data, "memory", chosen ?? "nobody");
   const memory = new Memory(kept);
   const chats: Chats = new Chats(kept, () => window.webContents.send("chats", chats.list()));
   const assistant = character && new Assistant(brain, memory, chats, character, [whitelist, folders, tasks, todos]);
@@ -286,11 +287,19 @@ async function start(): Promise<void> {
     const reply = start((piece) => (telling ? telling.add(piece) : show(piece)));
     return problemWith(reply.finally(() => telling?.end()).finally(() => desktop?.send("waiting", false)));
   };
-  handle("say", (text) => {
-    if (!assistant || typeof text !== "string" || !text.trim()) return "There is nobody to talk to.";
+  handle("say", (message) => {
+    const { text, pictures: sent } = message as { text: string; pictures: unknown };
+    if (!assistant || typeof text !== "string") return "There is nobody to talk to.";
+    let pictures: Uint8Array[];
+    try {
+      pictures = readPictures(sent);
+    } catch (error) {
+      return (error as Error).message;
+    }
+    if (!text.trim() && !pictures.length) return "There is nothing to say.";
     return answer((show) => {
       desktop?.send("aside", null);
-      return assistant.say(text.trim(), show);
+      return assistant.say(text.trim(), show, pictures);
     });
   });
   /** The to-dos that the character asked about last. */

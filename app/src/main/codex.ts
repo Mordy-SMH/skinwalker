@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -153,16 +153,20 @@ export class CodexBrain implements Brain {
     if (session.history.length)
       await this.request("thread/inject_items", {
         threadId: started.thread.id,
-        items: session.history.map(({ from, text }) => ({
+        items: session.history.map(({ from, text, pictures = [] }) => ({
           type: "message",
           role: from === "user" ? "user" : "assistant",
-          content: [{ type: from === "user" ? "input_text" : "output_text", text }],
-        })),
+          content: [
+            // Someone can send a picture without a word.
+            ...(text ? [{ type: from === "user" ? "input_text" : "output_text", text }] : []),
+            ...pictures.flatMap(inline).map((image_url) => ({ type: "input_image", image_url })),
+          ],
+        })).filter(({ content }) => content.length),
       });
     this.thread = started.thread.id;
   }
 
-  async reply(text: string, onText: (text: string) => void): Promise<void> {
+  async reply(text: string, onText: (text: string) => void, pictures: string[] = []): Promise<void> {
     if (!this.thread) throw new BrainError("ChatGPT lost its place. Send your message again.");
     const over = new Promise<void>((resolve, reject) => (this.turn = { onText, resolve, reject }));
     // Codex can stop between the two awaits below. Without this, Node would call that unhandled.
@@ -170,7 +174,7 @@ export class CodexBrain implements Brain {
     try {
       await this.request("turn/start", {
         threadId: this.thread,
-        input: [{ type: "text", text, text_elements: [] }],
+        input: [{ type: "text", text, text_elements: [] }, ...pictures.flatMap(inline).map((url) => ({ type: "image", url }))],
         ...(this.uses.effort && { effort: this.uses.effort }),
       });
       await over;
@@ -300,6 +304,15 @@ export class CodexBrain implements Brain {
       if (status === "failed") turn.reject(explain(error));
       else turn.resolve();
     }
+  }
+}
+
+/** A picture's file as a data URL. One that is gone from the disk is left out. */
+function inline(file: string): string[] {
+  try {
+    return [`data:image/${file.endsWith(".png") ? "png" : "jpeg"};base64,${readFileSync(file, "base64")}`];
+  } catch {
+    return [];
   }
 }
 

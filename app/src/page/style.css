@@ -93,6 +93,92 @@ main {
   white-space: pre-wrap;
 }
 
+.pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pictures button {
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  cursor: zoom-in;
+}
+
+.pictures img {
+  display: block;
+  max-width: 100%;
+  /* Room for it before it has loaded, so the chat doesn't jump. */
+  height: 200px;
+  border-radius: 12px;
+  object-fit: contain;
+}
+
+.pictures:has(> :nth-child(2)) img {
+  height: 120px;
+}
+
+#chat .pictures + * {
+  margin-top: 8px;
+}
+
+#attached {
+  display: flex;
+  gap: 8px;
+  padding: 10px var(--edge) 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+#attached div {
+  position: relative;
+  flex: none;
+}
+
+#attached img {
+  display: block;
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+#attached button {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: #15161bd9;
+  line-height: 1;
+}
+
+.dropping #say textarea {
+  border-color: var(--accent);
+}
+
+#viewer {
+  max-width: 96vw;
+  max-height: 96vh;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-out;
+}
+
+#viewer img {
+  display: block;
+  max-width: 96vw;
+  max-height: 96vh;
+}
+
+#viewer::backdrop {
+  background: #000c;
+}
+
 /* What Markdown makes. */
 #chat :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, hr, pre, .code, .wide) {
   margin: 0;
@@ -549,13 +635,13 @@ button:disabled {
   background: var(--raised);
 }
 
-#microphone {
+.icon {
   flex: none;
   padding: 10px;
   border-color: transparent;
 }
 
-#microphone svg {
+.icon svg {
   display: block;
   width: 22px;
   height: 22px;

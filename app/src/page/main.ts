@@ -13,6 +13,7 @@ import { showModels } from "./models.ts";
 import { Body, type Activity } from "./body.ts";
 import { voiceOf } from "./sound.ts";
 import { Markdown, showTyped } from "./markdown.ts";
+import { Attached, showPictures } from "./pictures.ts";
 import { Speech } from "./speech.ts";
 import { showTodos } from "./todos.ts";
 import { showVoice } from "./voice.ts";
@@ -36,11 +37,12 @@ view.lookAt("pointer");
 /** Null until a body has loaded. */
 let body: Body | null = null;
 
-function bubble(kind: "user" | "character" | "problem", text = ""): HTMLElement {
+function bubble(kind: "user" | "character" | "problem", text = "", pictures: string[] = []): HTMLElement {
   const line = document.createElement("div");
   line.className = kind;
   if (kind === "user") showTyped(line, text);
   else line.textContent = text;
+  if (pictures.length) line.prepend(showPictures(pictures));
   chat.append(line);
   chat.scrollTop = chat.scrollHeight;
   return line;
@@ -61,8 +63,8 @@ function replyBubble(text = ""): { element: HTMLElement; markdown: Markdown } {
 }
 
 function showHistory(history: Message[]): void {
-  for (const { from, text } of history) {
-    if (from === "user") bubble(from, text);
+  for (const { from, text, pictures } of history) {
+    if (from === "user") bubble(from, text, pictures?.map((address) => `/pictures/${address}`));
     else replyBubble(text).markdown.done();
   }
   chat.scrollTop = chat.scrollHeight;
@@ -100,6 +102,7 @@ let saying: Promise<unknown> = Promise.resolve();
 let typedAt = -Infinity;
 let talkedAt = -Infinity;
 let reply: "none" | "coming" | "started" = "none";
+const attached = new Attached(input, () => !form.hidden && !document.querySelector(".screen:not([hidden]), #chats:not([hidden])"), (problem) => bubble("problem", problem));
 input.oninput = () => (typedAt = performance.now());
 
 function activity(now: number): Activity {
@@ -111,7 +114,7 @@ function activity(now: number): Activity {
 }
 
 /** Whether the button stops the character, instead of sending a message. */
-const canStop = (): boolean => waiting || (speech.audible && !input.value.trim());
+const canStop = (): boolean => waiting || (speech.audible && !input.value.trim() && attached.empty);
 
 /** Notice when a reply starts and ends. */
 function followReply(now: number): void {
@@ -151,18 +154,23 @@ form.onsubmit = (event) => {
     return void skinwalker.stop();
   }
   const text = input.value.trim();
-  if (!text) return;
+  if (!text && attached.empty) return;
   input.value = "";
   void say(text);
 };
 
-/** Send a message and see the reply through. */
-function say(text: string): Promise<void> {
+/** Send a message, with the pictures that wait for one, and see the reply through. */
+async function say(text: string): Promise<void> {
+  // Nothing else may be sent while the pictures are being read.
+  waiting = true;
+  const pictures = await attached.take();
+  waiting = false;
+  if (!text && !pictures.length) return;
   speech.finish();
   line?.markdown.done();
-  bubble("user", text);
+  bubble("user", text, pictures.map(({ url }) => url));
   body?.moment("message_sent");
-  return listen(skinwalker.say(text));
+  return listen(skinwalker.say(text, pictures.map(({ bytes }) => bytes)));
 }
 
 /** Whether something came up that the character should speak up about. */
@@ -171,7 +179,7 @@ let pressing = false;
 function speakUp(): void {
   // Nothing is drawn while the page is hidden, so the end of a reply went by unnoticed.
   if (document.hidden && !waiting && !speech.talking) reply = "none";
-  const quiet = !waiting && !speech.talking && !speech.audible && reply === "none" && !input.value.trim() && !microphone?.hearing;
+  const quiet = !waiting && !speech.talking && !speech.audible && reply === "none" && !input.value.trim() && attached.empty && !microphone?.hearing;
   if (!pressing || !quiet || form.hidden) return;
   pressing = false;
   void listen(skinwalker.tellNews());

@@ -4,7 +4,7 @@ import type { Bridge } from "../bridge.ts";
 const bridge: Bridge = {
   state: () => ipcRenderer.invoke("state"),
   signIn: () => ipcRenderer.invoke("signIn"),
-  say: (text) => ipcRenderer.invoke("say", text),
+  say: (text, pictures) => ipcRenderer.invoke("say", { text, pictures }),
   tellNews: () => ipcRenderer.invoke("tellNews"),
   stop: () => ipcRenderer.invoke("stop"),
   newChat: () => ipcRenderer.invoke("newChat"),

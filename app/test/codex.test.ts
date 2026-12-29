@@ -122,6 +122,32 @@ test("earlier messages are handed over", async () => {
   expect(said.slice(-3)).toEqual(["user: I like tea.", "assistant: Noted.", "user: remember?"]);
 });
 
+test("pictures reach the model, now and from earlier", async () => {
+  const folder = mkdtempSync(join(homedir(), ".skinwalker-test-"));
+  cleanup.push(async () => rmSync(folder, { recursive: true, force: true }));
+  // Codex looks into the pictures, so this has to be a real one.
+  const dot = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const file = join(folder, "dot.png");
+  writeFileSync(file, dot, "base64");
+  const pictures = [file, join(folder, "gone.png")];
+  const { model, brain } = await setUp([{ say: "A dot." }], {
+    history: [
+      { from: "user", text: "", pictures },
+      { from: "user", text: "", pictures: pictures.slice(1) },
+    ],
+  });
+  await brain.reply("and this?", () => {}, pictures);
+  const image = { type: "input_image", image_url: `data:image/png;base64,${dot}` };
+  const said = model.requests[0].input.filter((item: any) => item.role === "user").map((item: any) => item.content);
+  expect(said).toEqual([[image], [{ type: "input_text", text: "and this?" }, image]].map((one) => one.map((part) => expect.objectContaining(part))));
+});
+
+test("every model on offer takes pictures", async () => {
+  const { brain } = await setUp([]);
+  const { data } = await (brain as any).request("model/list", {});
+  for (const { model, inputModalities } of data) expect([model, inputModalities]).toEqual([model, expect.arrayContaining(["image"])]);
+});
+
 test("a used-up plan is explained", async () => {
   const { reply } = await setUp([{ fail: "usage_limit_reached" }]);
   await expect(reply("hi")).rejects.toThrow("ChatGPT plan's limit is used up");

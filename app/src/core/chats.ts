@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Message } from "./brain.ts";
+import { kindOf } from "./pictures.ts";
 import { save } from "./save.ts";
 
 const MAX_TITLE = 80;
@@ -22,7 +23,10 @@ export interface ChatList {
   all: ChatInfo[];
 }
 
-/** One conversation, kept in a file with a message on each line. */
+/** A picture's address: the chat it is in, and its file in that chat's folder. */
+const ADDRESS = /^[\w-]+\/[\w-]+\.(png|jpg)$/;
+
+/** One conversation, kept in a file with a message on each line. Its pictures are in a folder of the same name. */
 export class Chat {
   /** The name the user gave it, if any. */
   name = "";
@@ -40,7 +44,8 @@ export class Chat {
   }
 
   get info(): ChatInfo {
-    const first = this.messages[0]?.text.replace(/\s+/g, " ").trim() ?? UNTITLED;
+    const [message] = this.messages;
+    const first = message ? message.text.replace(/\s+/g, " ").trim() || "Picture" : UNTITLED;
     const title = this.name || (first.length > MAX_TITLE ? `${first.slice(0, MAX_TITLE - 1)}…` : first);
     return { id: this.id, title, at: this.at };
   }
@@ -50,6 +55,17 @@ export class Chat {
     this.at = Date.now();
     appendFileSync(this.file, `${JSON.stringify(message)}\n`);
     this.changed();
+  }
+
+  /** Keep pictures with this chat. Returns their addresses, for a message. */
+  keep(pictures: Uint8Array[]): string[] {
+    const folder = this.file.slice(0, -".jsonl".length);
+    if (pictures.length) mkdirSync(folder, { recursive: true });
+    return pictures.map((picture) => {
+      const name = `${randomUUID()}.${kindOf(picture) === "png" ? "png" : "jpg"}`;
+      writeFileSync(join(folder, name), picture);
+      return `${this.id}/${name}`;
+    });
   }
 
   /** The latest messages that fit in this many characters, oldest first. */
@@ -64,7 +80,8 @@ export class Chat {
 /** Every conversation with one character. What the character remembers is kept apart, in Memory. */
 export class Chats {
   private readonly chats = new Map<string, Chat>();
-  private readonly folder: string;
+  /** Holds the chats, and the pictures under their addresses. */
+  readonly folder: string;
   private readonly indexFile: string;
   private current: Chat;
 
@@ -120,6 +137,7 @@ export class Chats {
   remove(id: string): void {
     const chat = this.find(id);
     rmSync(this.file(id), { force: true });
+    rmSync(join(this.folder, id), { recursive: true, force: true });
     this.chats.delete(id);
     if (chat === this.current) this.current = this.latest();
     this.saveIndex();
@@ -177,8 +195,10 @@ export class Chats {
 /** Skip a line that was cut off by a crash. */
 function parse(line: string): Message[] {
   try {
-    const { from, text } = JSON.parse(line) as Message;
-    return typeof text === "string" && (from === "user" || from === "character") ? [{ from, text }] : [];
+    const { from, text, pictures } = JSON.parse(line) as Message;
+    if (typeof text !== "string" || (from !== "user" && from !== "character")) return [];
+    const kept = Array.isArray(pictures) ? pictures.filter((one) => typeof one === "string" && ADDRESS.test(one)) : [];
+    return [{ from, text, ...(kept.length && { pictures: kept }) }];
   } catch {
     return [];
   }

@@ -111,6 +111,16 @@ The button above the chat shows the chat's name and opens the list, where you ca
 
 The character sees only the open chat. The facts they remember are shared by all chats, so deleting a chat doesn't delete them. Deleting a chat removes its file for good. A chat from before there were several stays as the first one.
 
+### Pictures
+
+The button beside the message box adds pictures. You can also paste them, or drop them anywhere on the chat. A message holds up to 10, with or without words, and what you say into the microphone takes them along too. Click a picture in the chat to see it large.
+
+- **They go to OpenAI** with the message, on your ChatGPT plan, and use more of it than words do. Every model on the list takes them.
+- **The app sends a copy that it drew itself**, at most 2048 pixels wide or high, so the place and time that a camera puts in a photo stay out. Of an animation, only the first picture is sent.
+- **The copies are kept in the data folder with the chat**, and deleted with it.
+- After a change of model, or in a long chat, the character still sees the latest four and is told that there were others.
+- Agents don't get them.
+
 ### Markdown
 
 Replies can hold headings, lists, tables, links, formulas (`\( \)`, `\[ \]` and `$$`) and code blocks with colors and a **Copy** button. The model is told to use them only for what is better read than said. What you type stays as you typed it, except for code blocks between lines of three backticks.
