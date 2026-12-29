@@ -67,7 +67,7 @@ function mendLine(line: string): string {
       else if (/\S/.test(after) && !/[\p{L}\p{N}]/u.test(before)) open.push(mark);
     }
   }
-  return closeMarks(line.replace(/!?\[([^[\]]*)(\](\([^()\s]*)?)?$/, "$1").replace(/\\$/, ""), open);
+  return closeMarks(line.replace(/!?\[([^[\]]*)(\](\((?:task:[^()\n]*|[^()\s]*))?)?$/, "$1").replace(/\\$/, ""), open);
 }
 
 function closeMarks(line: string, open: string[]): string {

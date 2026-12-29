@@ -154,7 +154,7 @@ function wordsOf(pieces: Piece[]): string {
     // The start of a list, which isn't said, comes with the words before it.
     .replace(/(^|\n)\s*(?:[-+*]|\d{1,3}[.)])\s$/, "$1")
     // Of a link to a file, the file's name is enough.
-    .replace(/\[([^\]]*)\]\(<?task:[^)]*\)/gi, (_, text: string) => text.replace(/^.*[\\/](?=.)/, ""))
+    .replace(/\[([^\]]*)\]\(<?task:(?:[^()]|\([^()]*\))*\)/gi, (_, text: string) => text.replace(/^.*[\\/](?=[\p{L}\p{N}.])/u, ""))
     // Brackets would be read as instructions, so only the ones above may stay.
     .replace(/\[(?!(?:sigh|laughter)\] )([^\]]*)\](?:\([^)]*\))?/g, "$1")
     .replace(/https?:\/\/\S+/g, "link")

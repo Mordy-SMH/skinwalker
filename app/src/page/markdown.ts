@@ -4,6 +4,7 @@ import powershell from "highlight.js/lib/languages/powershell";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { Marked, type MarkedToken, type Token, type Tokens, type TokenizerAndRendererExtension } from "marked";
+import { addressOf, type Target } from "../core/links.ts";
 import { mend } from "../core/markdown.ts";
 
 hljs.registerLanguage("powershell", powershell);
@@ -25,10 +26,25 @@ const formula = (name: string, level: "block" | "inline", rule: RegExp, start: R
   },
 });
 
+/** A link to a file whose name was written with its spaces, which Markdown wouldn't take for a link. */
+const fileLink: TokenizerAndRendererExtension = {
+  name: "fileLink",
+  level: "inline",
+  start: (text) => {
+    const at = text.search(/\[[^\]]*\]\(task:/i);
+    return at < 0 ? undefined : at;
+  },
+  tokenizer(text) {
+    const match = /^\[((?:\\.|[^[\]\\])+)\]\((task:(?:[^()\n]|\([^()\n]*\))*)\)/i.exec(text);
+    return match ? { type: "link", raw: match[0], href: match[2]!, tokens: this.lexer.inlineTokens(match[1]!) } : undefined;
+  },
+};
+
 const marked = new Marked({
   gfm: true,
   breaks: true,
   extensions: [
+    fileLink,
     formula(
       "formulaBlock",
       "block",
@@ -39,6 +55,16 @@ const marked = new Marked({
   ],
 });
 
+/** What the page knows about files that agents made. */
+export interface Files {
+  /** The file that a link means, or null if there is none. */
+  find(link: string): Target | null;
+  /** The user clicked its link. */
+  open(file: Target): void;
+}
+
+const NO_FILES: Files = { find: () => null, open: () => {} };
+
 /** A message that is shown as Markdown while it grows. */
 export class Markdown {
   private text = "";
@@ -47,16 +73,8 @@ export class Markdown {
 
   constructor(
     private readonly element: HTMLElement,
-    /** Called with the link to an agent's file that was clicked. */
-    follow: (link: string) => void,
-  ) {
-    element.addEventListener("click", (event) => {
-      const link = (event.target as Element).closest("a.file");
-      if (!link) return;
-      event.preventDefault();
-      follow(link.getAttribute("href")!);
-    });
-  }
+    private readonly files: Files,
+  ) {}
 
   get empty(): boolean {
     return !this.text;
@@ -82,7 +100,7 @@ export class Markdown {
     while (same < blocks.length && this.shown[same]?.raw === blocks[same]!.raw) same++;
     for (const { node } of this.shown.splice(same)) node.parentNode?.removeChild(node);
     for (const block of blocks.slice(same)) {
-      const node = nodeOf(block);
+      const node = nodeOf(block, this.files);
       this.element.append(node);
       this.shown.push({ raw: block.raw, node });
     }
@@ -99,7 +117,7 @@ export function showTyped(element: HTMLElement, text: string): void {
   for (const token of marked.lexer(text)) {
     if (token.type === "code" && token.codeBlockStyle !== "indented") {
       flush();
-      element.append(nodeOf(token));
+      element.append(nodeOf(token, NO_FILES));
     } else plain += token.raw;
   }
   flush();
@@ -111,23 +129,23 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, ...inside: (Node | 
   return element;
 }
 
-const nodesOf = (tokens: Token[] = []): Node[] => tokens.map(nodeOf);
+const nodesOf = (tokens: Token[] = [], files: Files): Node[] => tokens.map((token) => nodeOf(token, files));
 
 /**
  * Builds the page's elements one by one. A reply can quote files and websites, so
  * nothing in it is ever read as HTML, and nothing is fetched to show it.
  */
-function nodeOf(one: Token): Node {
+function nodeOf(one: Token, files: Files): Node {
   const token = one as MarkedToken;
   switch (token.type) {
     case "paragraph":
-      return make("p", ...nodesOf(token.tokens));
+      return make("p", ...nodesOf(token.tokens, files));
     case "heading":
-      return make(`h${token.depth as 1 | 2 | 3 | 4 | 5 | 6}`, ...nodesOf(token.tokens));
+      return make(`h${token.depth as 1 | 2 | 3 | 4 | 5 | 6}`, ...nodesOf(token.tokens, files));
     case "blockquote":
-      return make("blockquote", ...nodesOf(token.tokens));
+      return make("blockquote", ...nodesOf(token.tokens, files));
     case "list": {
-      const list = make(token.ordered ? "ol" : "ul", ...token.items.map((item) => make("li", ...nodesOf(item.tokens))));
+      const list = make(token.ordered ? "ol" : "ul", ...token.items.map((item) => make("li", ...nodesOf(item.tokens, files))));
       if (list instanceof HTMLOListElement) list.start = Number(token.start) || 1;
       return list;
     }
@@ -137,7 +155,7 @@ function nodeOf(one: Token): Node {
       return box;
     }
     case "table":
-      return tableOf(token);
+      return tableOf(token, files);
     case "code":
       return codeOf(token);
     case "hr":
@@ -147,13 +165,13 @@ function nodeOf(one: Token): Node {
     case "strong":
     case "em":
     case "del":
-      return make(token.type, ...nodesOf(token.tokens));
+      return make(token.type, ...nodesOf(token.tokens, files));
     case "codespan":
       return make("code", token.text);
     case "link":
-      return linkOf(token.href, nodesOf(token.tokens));
+      return linkOf(token.href, nodesOf(token.tokens, files), files);
     case "image":
-      return linkOf(token.href, [new Text(token.text || token.href)]);
+      return linkOf(token.href, [new Text(token.text || token.href)], files);
     case "escape":
       return new Text(token.text);
     case "html":
@@ -162,7 +180,7 @@ function nodeOf(one: Token): Node {
   if (one.type === "formula") return formulaOf(one as Tokens.Generic);
   if ("tokens" in one && one.tokens) {
     const nodes = document.createElement("span");
-    nodes.append(...nodesOf(one.tokens));
+    nodes.append(...nodesOf(one.tokens, files));
     return nodes;
   }
   return new Text(withEntities("text" in one ? one.text : one.raw));
@@ -178,32 +196,33 @@ function withEntities(text: string): string {
 }
 
 /** The main process opens it. The title shows where it really goes. */
-function linkOf(href: string, inside: Node[]): Node {
-  if (/^task:./i.test(href)) {
+function linkOf(href: string, inside: Node[], files: Files): Node {
+  if (/^https?:\/\//i.test(href) && URL.canParse(href)) {
     const link = make("a", ...inside);
-    Object.assign(link, { href, className: "file", title: readable(href.replace(/^task:[^/]*\/?/i, "")) || "All files of this task" });
+    Object.assign(link, { href, title: href, target: "_blank", rel: "noreferrer" });
     return link;
   }
-  if (!/^https?:\/\//i.test(href) || !URL.canParse(href)) return make("span", ...inside);
+  const file = files.find(href);
+  if (!file) {
+    const plain = make("span", ...inside);
+    if (/^task:/i.test(href)) Object.assign(plain, { className: "no-file", title: "No task made such a file, or the task was deleted" });
+    return plain;
+  }
   const link = make("a", ...inside);
-  Object.assign(link, { href, title: href, target: "_blank", rel: "noreferrer" });
+  Object.assign(link, { href: addressOf(file), className: "file", title: `${file.path || "All files"}, from "${file.title}"` });
+  link.onclick = (event) => {
+    event.preventDefault();
+    files.open(file);
+  };
   return link;
 }
 
-function readable(path: string): string {
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return path;
-  }
-}
-
-function tableOf({ header, rows }: Tokens.Table): Node {
+function tableOf({ header, rows }: Tokens.Table, files: Files): Node {
   const row = (cells: Tokens.TableCell[], tag: "th" | "td") =>
     make(
       "tr",
       ...cells.map(({ tokens, align }) => {
-        const cell = make(tag, ...nodesOf(tokens));
+        const cell = make(tag, ...nodesOf(tokens, files));
         if (align) cell.style.textAlign = align;
         return cell;
       }),

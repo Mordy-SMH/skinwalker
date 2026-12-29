@@ -2,6 +2,7 @@ import { CharacterView } from "../../../character-renderer/src";
 import type { Bridge, Shown } from "../bridge.ts";
 import { requestMoment, taskMoment } from "../core/animations.ts";
 import type { Message } from "../core/brain.ts";
+import { addressOf, findFile } from "../core/links.ts";
 import { showAccess } from "./access.ts";
 import { showAgents } from "./agents.ts";
 import { showChats } from "./chats.ts";
@@ -48,9 +49,12 @@ function bubble(kind: "user" | "character" | "problem", text = ""): HTMLElement 
 /** A bubble for a reply, which can go on growing. */
 function replyBubble(text = ""): { element: HTMLElement; markdown: Markdown } {
   const element = bubble("character");
-  const markdown = new Markdown(element, async (link) => {
-    const problem = await skinwalker.followTaskLink(link);
-    if (problem) bubble("problem", problem);
+  const markdown = new Markdown(element, {
+    find: (link) => findFile(link, tasks),
+    async open(file) {
+      const problem = await skinwalker.followTaskLink(addressOf(file));
+      if (problem) bubble("problem", problem);
+    },
   });
   if (text) markdown.add(text);
   return { element, markdown };

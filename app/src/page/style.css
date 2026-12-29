@@ -172,6 +172,12 @@ main {
   background: #8ab8ff22;
 }
 
+/* A link to a file that isn't there. */
+#chat .no-file {
+  text-decoration: underline dotted var(--quiet);
+  cursor: help;
+}
+
 #chat a.file code {
   padding: 0;
   background: none;

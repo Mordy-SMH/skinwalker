@@ -181,7 +181,7 @@ describe("narrator", () => {
 
   test("says only the name of a linked file", async () => {
     const { narrator, say, asked } = setUp();
-    say("Here is [a1/src/big_game.py](task:a1/src/big%20game.py) and [the files](task:a1).");
+    say("Here is [a1/src/big_game.py](task:a1/src/big%20game.py) and [the files](task:a1/my files (1)).");
     await narrator.end();
     expect(asked).toEqual(["Here is big game.py and the files."]);
   });
@@ -228,6 +228,7 @@ describe("markdown that is still being written", () => {
     ["run `npm **i", "run `npm **i`"],
     ["see [this](https://a.b", "see this"],
     ["see [this](https://a.b)", "see [this](https://a.b)"],
+    ["see [this](task:a1/my ga", "see this"],
     ["Eggs:\n-", "Eggs:\n"],
     ["Eggs:\n- a", "Eggs:\n- a"],
     ["Eggs:\n1.", "Eggs:\n"],
