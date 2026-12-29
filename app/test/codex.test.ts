@@ -110,6 +110,20 @@ test.each([{}, { namespace: "functions" }])("tool calls reach the session and th
   expect(text()).toBe("Fine.There.");
 });
 
+test.each(models)("a summary of the thinking is passed on when it is asked for (%s)", async (name) => {
+  const { model, brain, reply, text } = await setUp(
+    [{ think: ["**Greeting**", "**Picking an app**\n\nNotepad."], call: "open_app", args: {} }, { think: ["**Wrapping up**"], say: "Done." }, { say: "Hi." }],
+    {},
+    name,
+  );
+  let thoughts = "";
+  await brain.reply("hi", () => {}, (more) => (thoughts += more));
+  expect(thoughts).toBe("**Greeting**\n\n**Picking an app**\n\nNotepad.\n\n**Wrapping up**");
+  expect(model.requests[0].reasoning.summary).toBe("detailed");
+  await reply("again");
+  expect(text()).toBe("Hi.");
+});
+
 test("earlier messages are handed over", async () => {
   const { model, reply } = await setUp([{ say: "Yes." }], {
     history: [
