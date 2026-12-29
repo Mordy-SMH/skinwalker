@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { findFile, linkTo } from "./links.ts";
+import { hashOf, type Handed, type Projects } from "./projects.ts";
+import { safe } from "./safe.ts";
 import { save } from "./save.ts";
 import type { Tool, Toolbox, ToolResult } from "./tools.ts";
 import { waiting } from "./waiting.ts";
@@ -111,7 +113,12 @@ export interface Task {
   /** The agent's own words, or what went wrong. */
   report: string;
   problem?: Problem;
+  /** What it made. In a project, what it added or changed. */
   files: string[];
+  /** The project whose files it works on, with the name it had then. */
+  project?: { id: string; name: string };
+  /** What became of its changes to the project, in words. */
+  outcome?: string;
   questions: Question[];
   /** What the character said to the agent with the brief, and about the result. */
   opening?: string;
@@ -132,6 +139,9 @@ export interface TasksOptions {
   request?(): string;
   /** Have the character deal with a question, without the rest of the chat or their memories. */
   consult?(asked: Asked): Promise<Verdict>;
+  /** The user's projects, and which one the open chat is in. */
+  projects?: Pick<Projects, "get" | "hand" | "merge">;
+  project?(): string;
   record(entry: { event: string; name: string; detail?: string }): void;
   changed(): void;
   /** Save a file so that the system knows it came from outside. */
@@ -148,12 +158,15 @@ const MAX_ANSWER = 4000;
 const MAX_SAYS = 600;
 const MAX_STORY = 16_000;
 const NO_ANSWER = "Nobody is there to answer. Choose the most sensible option yourself, and say in your report what you chose.";
-const MAX_FILES = 300;
-const MAX_BYTES = 60_000_000;
+const MAX_FILES = 2000;
+const MAX_BYTES = 110_000_000;
+/** How the sandbox says that it kept files back. */
+const MISSED = /files were too big or too many to hand over/;
 /** What can only be looked at or listened to. A click opens these, and shows anything else in its folder. */
 const HARMLESS = new Set(
   [".txt", ".md", ".log", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".mp3", ".wav", ".ogg", ".flac", ".mp4", ".webm"],
 );
+export const harmless = (path: string) => HARMLESS.has(extname(path).toLowerCase());
 const open = ({ state }: Task) => state === "waiting" || state === "working";
 
 const object = (properties: Record<string, object>, required: string[]) => ({
@@ -180,6 +193,8 @@ export class Tasks implements Toolbox {
   private readonly running = new Map<string, Running>();
   /** What the user said just before each task. Not kept, because deleting a chat has to delete what was said in it. */
   private readonly requests = new Map<string, string>();
+  /** What each task got from its project, as hashes. Not kept, because no task outlives the app. */
+  private readonly given = new Map<string, Map<string, string>>();
   /** Questions the character has yet to put to the user. */
   private readonly unasked = new Set<Question>();
   /** What the character should know, but needn't speak up about. */
@@ -205,7 +220,7 @@ export class Tasks implements Toolbox {
       name: "start_task",
       description:
         "Hand a task to an agent, which works on it alone for minutes to an hour. Returns at once, and you hear when it is done. " +
-        "The agent sees only the brief: not this chat, not the PC and not the user's files.",
+        "The agent sees only the brief, and the project if this chat is in one: not this chat, not the PC and not the user's other files.",
       parameters: object(
         {
           title: { type: "string", maxLength: 60, description: "A short name, such as: snake game" },
@@ -360,6 +375,7 @@ export class Tasks implements Toolbox {
     if (this.awaited(task)) throw new Error("Another task is about to carry on from this one.");
     rmSync(this.folderOf(id), { recursive: true, force: true });
     this.list = this.list.filter((one) => one !== task);
+    this.given.delete(id);
     this.save();
   }
 
@@ -376,8 +392,13 @@ export class Tasks implements Toolbox {
     if (!found) throw new Error("No task made such a file, or the task was deleted.");
     const target = join(this.folderOf(found.id), found.path);
     if (!existsSync(target)) throw new Error("That file is gone.");
-    const harmless = !found.path || (this.find(found.id).files.includes(found.path) && HARMLESS.has(extname(found.path).toLowerCase()));
-    return { path: target, how: harmless ? "open" : "show" };
+    const canOpen = !found.path || (this.find(found.id).files.includes(found.path) && harmless(found.path));
+    return { path: target, how: canOpen ? "open" : "show" };
+  }
+
+  /** Whether an agent works on a project, or is about to. */
+  uses(project: string): boolean {
+    return this.list.some((task) => open(task) && task.project?.id === project);
   }
 
   /** The app is closing. */
@@ -390,30 +411,46 @@ export class Tasks implements Toolbox {
   next(): void {
     const { atOnce, provider, model, effort, minutes, gpu, reserve } = this.options.settings();
     while (this.list.filter(({ state }) => state === "working").length < atOnce) {
-      const task = this.list.find(({ state }) => state === "waiting");
+      // Agents on one project take turns, so each starts from what the last one left.
+      const busy = this.list.filter(({ state, project }) => state === "working" && project).map(({ project }) => project!.id);
+      const task = this.list.find(({ state, project }) => state === "waiting" && !(project && busy.includes(project.id)));
       if (!task) return;
+      let handed: Handed;
+      try {
+        handed = this.handTo(task);
+      } catch (error) {
+        this.finish(task, "failed", (error as Error).message);
+        continue;
+      }
       task.state = "working";
       task.step = "Starting its computer";
       task.provider = provider;
       this.save();
       const work = task.opening ? `${task.brief}\n\n(The user's assistant adds: ${task.opening})` : task.brief;
-      const brief = task.story ? `You carry on from earlier work. Its files are in /work.\n\n${task.story}What to do now:\n${work}` : work;
-      const job = { id: task.id, brief, files: this.filesOf(task.after), provider, model, effort, minutes, gpu: gpu && task.gpu, reserve };
+      const brief = `${this.projectFor(task, handed.left)}${task.story ? `You carry on from earlier work. Its files are in /work.\n\n${task.story}What to do now:\n` : ""}${work}`;
+      const job = { id: task.id, brief, files: handed.files, provider, model, effort, minutes, gpu: gpu && task.gpu, reserve };
       let size = 0;
+      /** What came back from the project, and whether that was everything. */
+      const back = new Set<string>();
+      let whole = true;
       const running = this.options.run(job, (report) => {
         if (task.state !== "working") return;
         if (report.type === "step") {
           task.step = report.text;
           this.options.changed();
         } else if (report.type === "file") {
+          back.add(report.path);
+          // Of a project, only what is new or different counts as the agent's work.
+          if (this.given.get(task.id)?.get(report.path) === hashOf(report.data)) return;
           size += report.data.length;
-          if (size <= MAX_BYTES && task.files.length < MAX_FILES) this.keep(task, report.path, report.data);
+          if (size > MAX_BYTES || task.files.length >= MAX_FILES || !this.keep(task, report.path, report.data)) whole = false;
         } else if (report.type === "question") {
           // The runner can't be answered before it has returned.
           queueMicrotask(() => this.ask(task, report.id, report.text));
         } else {
           this.running.delete(task.id);
           if (report.problem) task.problem = report.problem;
+          if (task.project) task.outcome = report.ok ? this.bringIn(task, back, whole && !MISSED.test(report.text)) : task.files.length ? NOT_IN : undefined;
           this.finish(task, report.ok ? "done" : "failed", report.text);
           this.next();
         }
@@ -441,7 +478,7 @@ export class Tasks implements Toolbox {
     };
     if (questions === "user" || !this.options.consult) return passOn();
     this.save();
-    this.options.consult({ request: this.requests.get(task.id) ?? "", brief: task.brief, earlier, question: question.text }).then(({ answer, says }) => {
+    this.options.consult({ request: this.requests.get(task.id) ?? "", brief: `${this.projectFor(task)}${task.brief}`, earlier, question: question.text }).then(({ answer, says }) => {
       if (!pending()) return;
       if (!answer) {
         if (line(says)) question.hold = line(says);
@@ -477,6 +514,55 @@ export class Tasks implements Toolbox {
     });
   }
 
+  /** What a task starts with: its project as it is now, and what the task before it left. */
+  private handTo(task: Task): Handed {
+    const before = this.list.find((one) => one.id === task.after);
+    const earlier = this.filesOf(task.after);
+    if (!task.project) return { files: earlier, left: [] };
+    if (!this.options.projects) throw new Error("The project can't be reached.");
+    const { files, left } = this.options.projects.hand(task.project.id);
+    const base = new Map(files.map(({ path, data }) => [path, hashOf(data)]));
+    // Work that went into the project is there already. Of the rest, nothing may cover what was changed since.
+    const known = before?.project?.id === task.project.id ? this.given.get(before.id) : undefined;
+    const merged = before?.project?.id === task.project.id && before.state === "done";
+    const extra = merged ? [] : earlier.filter(({ path }) => base.get(path) === known?.get(path) && !left.includes(path));
+    this.given.set(task.id, base);
+    return { files: [...files.filter(({ path }) => !extra.some((one) => one.path === path)), ...extra], left };
+  }
+
+  /** What an agent and whoever answers it should know about the project. */
+  private projectFor(task: Task, left: string[] = []): string {
+    const project = this.options.projects?.get(task.project?.id);
+    if (!project) return "";
+    return (
+      `This task is one step in a larger project called "${project.name}". The project's files so far are in /work. Look at them first, and NOTES.md above all if it is there. ` +
+      "What you add, change or delete in /work becomes the project's new state when you finish, so leave the rest as it is, and leave no scratch files. " +
+      "Keep NOTES.md short and up to date with what the next agent has to know, such as decisions, how to run things and what is left to do. In your report, say which files you changed.\n" +
+      (left.length ? `These files of the project were too big to give you: ${left.slice(0, 20).join(", ")}\n` : "") +
+      (project.instructions ? `The user's instructions for the whole project:\n${project.instructions}\n` : "") +
+      "\nYour task:\n"
+    );
+  }
+
+  /** Put a finished task's work into its project, and say how that went. */
+  private bringIn(task: Task, back: Set<string>, whole: boolean): string {
+    const given = this.given.get(task.id) ?? new Map<string, string>();
+    // A computer that broke down hands over nothing, which doesn't mean that everything was deleted.
+    const gone = whole && back.size ? [...given.keys()].filter((path) => !back.has(path)) : [];
+    try {
+      const made = task.files.map((path) => ({ path, data: readFileSync(join(this.folderOf(task.id), path)) }));
+      const kept = this.options.projects!.merge(task.project!.id, task.title, given, made, gone);
+      const removed = gone.filter((path) => !kept.includes(path));
+      return [
+        made.length || gone.length ? "The changes are in the project now." : "It changed nothing in the project.",
+        removed.length ? `Removed from the project: ${some(removed)}.` : "",
+        kept.length ? `These were changed by someone else meanwhile, so the project keeps that version: ${some(kept)}. The agent's version is with the task.` : "",
+      ].filter(Boolean).join(" ");
+    } catch (error) {
+      return `The changes couldn't be put into the project: ${(error as Error).message} They are still with the task.`;
+    }
+  }
+
   private start({ title, brief, gpu, after, says }: Record<string, unknown>): ToolResult {
     const settings = this.options.settings();
     if (!settings.on) return no("The user has turned agents off.");
@@ -487,6 +573,8 @@ export class Tasks implements Toolbox {
     const before = after === undefined || after === "" ? undefined : this.list.find((one) => one.id === after);
     if (after && !before) return no("There is no task with that id to carry on from.");
     if (before && open(before)) return no("That task isn't over yet. Wait for it, or stop it first.");
+    // A follow-up stays with the project of the work it changes, also when it is asked for in another chat.
+    const project = this.options.projects?.get(this.options.project?.()) ?? this.options.projects?.get(before?.project?.id);
     const task: Task = {
       id: randomUUID().slice(0, 8),
       title: title.replace(/\s+/g, " ").trim(),
@@ -498,6 +586,7 @@ export class Tasks implements Toolbox {
       started: Date.now(),
       report: "",
       files: [],
+      ...(project && { project: { id: project.id, name: project.name } }),
       questions: [],
       ...(line(says) && { opening: line(says) }),
       ...(before && { after: before.id, story: `${before.story ?? ""}${story(before)}`.slice(-MAX_STORY) }),
@@ -529,15 +618,17 @@ export class Tasks implements Toolbox {
     return { ok: true, text: text.length > MAX_READ ? `${text.slice(0, MAX_READ)}\n(The rest is left out.)` : text || "(It is empty.)" };
   }
 
-  private keep(task: Task, path: string, data: Buffer): void {
-    if (!safe(path) || task.files.includes(path)) return;
+  private keep(task: Task, path: string, data: Buffer): boolean {
+    if (!safe(path) || task.files.includes(path)) return false;
     const file = join(this.folderOf(task.id), path);
     try {
       mkdirSync(dirname(file), { recursive: true });
       (this.options.write ?? writeFileSync)(file, data);
       task.files.push(path);
+      return true;
     } catch {
       // Two names that are only different on Linux. The first one stays.
+      return false;
     }
   }
 
@@ -585,6 +676,9 @@ export function readSettings(written: unknown): AgentSettings {
 /** Something the character says to an agent. */
 const line = (text: unknown) => (typeof text === "string" ? text.trim().slice(0, MAX_SAYS) : "");
 
+const NOT_IN = "What it changed isn't in the project, because it didn't finish. A follow-up can carry on from it.";
+const some = (paths: string[]) => paths.slice(0, 10).join(", ") + (paths.length > 10 ? ` and ${paths.length - 10} more` : "");
+
 const no = (text: string): ToolResult => ({ ok: false, text });
 
 /** How the character links to files. `findFile` reads the links. */
@@ -598,18 +692,10 @@ const LINKS =
 const plain = (text: string) => text.replace(/<(?=\s*\/?\s*(app|now)\b)/gi, "‹");
 
 function details(task: Task, most = MAX_REPORT): string {
-  const { state, report, files } = task;
+  const { state, report, files, project, outcome } = task;
   const words = report.length > most ? `${report.slice(0, most)}…` : report;
   const listed = files.slice(0, 40).map((path) => `- ${path} → ${linkTo(task, path)}`).join("\n") + (files.length > 40 ? `\nand ${files.length - 40} more` : "");
-  return `${state === "done" ? "The agent's report" : "What went wrong"}: ${words}${files.length ? `\nIts files, each with its link:\n${listed}\nAll of them: ${linkTo(task)}` : ""}`;
-}
-
-/** Whether a path from the sandbox is an ordinary one inside its folder, on Windows too. */
-export function safe(path: string): boolean {
-  return (
-    path.length <= 180 &&
-    path.split("/").every((part) => part !== "" && !/[<>:"|?*\\\u0000-\u001f]|[. ]$/.test(part) && !/^(con|prn|aux|nul|com\d|lpt\d|conin\$|conout\$)(\.|$)/i.test(part))
-  );
+  return `${state === "done" ? "The agent's report" : "What went wrong"}: ${words}${project ? `\nIt is part of the project "${project.name}". ${outcome ?? ""}` : ""}${files.length ? `\n${project ? "The files it added or changed" : "Its files"}, each with its link:\n${listed}\nAll of them: ${linkTo(task)}` : ""}`;
 }
 
 /** A finished task, for an agent that carries on from it. */

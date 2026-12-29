@@ -601,6 +601,7 @@ textarea:focus-visible,
 
 #show-access,
 #show-agents,
+#show-projects,
 #show-todos {
   position: absolute;
   top: 12px;
@@ -621,12 +622,19 @@ textarea:focus-visible,
   top: 48px;
 }
 
+#show-projects {
+  top: 48px;
+  right: 104px;
+}
+
 #show-agents[aria-expanded="true"] {
   right: 12px;
 }
 
-#show-todos[aria-expanded="true"] {
+#show-todos[aria-expanded="true"],
+#show-projects[aria-expanded="true"] {
   top: 12px;
+  right: 12px;
 }
 
 body:has(> button[aria-expanded="true"]) > button[aria-expanded="false"] {
@@ -781,6 +789,101 @@ body:has(> button[aria-expanded="true"]) > button[aria-expanded="false"] {
 .screen p.label {
   margin: 4px 0 8px;
   font-size: 13px;
+}
+
+/* A box and the button that goes with it. */
+.line {
+  display: flex;
+  gap: 8px;
+}
+
+.screen :is(.line input, .project-form input, .project-form textarea) {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid #ffffff2e;
+  border-radius: 12px;
+  background: var(--back);
+  color: var(--text);
+  font: inherit;
+}
+
+.project-form textarea {
+  min-height: 90px;
+  max-height: 320px;
+}
+
+.project-form label {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.project-form label > span {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.rows {
+  max-height: 340px;
+  margin: 0 0 8px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--raised) transparent;
+}
+
+.rows li {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  border-radius: 12px;
+}
+
+.rows li:hover {
+  background: var(--raised);
+}
+
+.rows button {
+  flex: none;
+  padding: 5px 10px;
+  background: transparent;
+  color: var(--quiet);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.rows button:hover {
+  color: var(--text);
+}
+
+.rows button:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rows small {
+  color: var(--quiet);
+}
+
+#one-project > .buttons {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+#chat-bar #chat-project {
+  max-width: 130px;
+  overflow: hidden;
+  border-color: var(--accent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* What the character and an agent say to each other. */

@@ -34,7 +34,7 @@ import tarfile
 import threading
 import time
 
-MAX_FILES, MAX_FILE, MAX_ALL = 300, 20_000_000, 50_000_000
+MAX_FILES, MAX_FILE, MAX_ALL = 2000, 20_000_000, 100_000_000
 LEFT_OUT = {"node_modules", ".git", "__pycache__", ".venv", "venv", ".cache", ".pytest_cache"}
 SIGNED_OUT = re.compile(r"not logged in|/login|login expired|login reached|invalid authentication|oauth token|401", re.I)
 
@@ -302,7 +302,7 @@ def work(task, hands_name, head_name, share):
 
 
 def main():
-    tell(type="hello", version=2)
+    tell(type="hello", version=3)
     task = json.loads(base64.b64decode(sys.stdin.readline()))
     if not re.fullmatch(r"[0-9a-f-]{8,40}", task["id"]):
         end(False, "That isn't a task.")

@@ -83,6 +83,8 @@ export function sandbox({ scripts, codex, command }: SandboxOptions): Runner {
       if (!message) errors = `${errors}\n${line}`.slice(-1000);
       else if (over) return;
       else if (message.type === "hello") version = Number(message.version);
+      else if (version < 3 && (files.length > 250 || files.reduce((sum, { data }) => sum + data.length, 0) > 40_000_000))
+        end(false, "The sandbox is older than the app and can't take a project this big. Run Setup-Sandbox.ps1 again.", "setup");
       else if (version < 2 && files.length) end(false, "The sandbox is older than the app and can't carry on from earlier work. Run Setup-Sandbox.ps1 again.", "setup");
       else if (message.type === "question") tell({ type: "question", id: String(message.id), text: String(message.text) });
       else if (message.type === "step") tell({ type: "step", text: String(message.text) });

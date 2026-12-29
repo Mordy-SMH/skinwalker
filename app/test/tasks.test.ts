@@ -2,7 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { DEFAULTS, readSettings, safe, Tasks, type Asked, type Job, type Report, type TasksOptions, type Verdict } from "../src/core/tasks.ts";
+import { safe } from "../src/core/safe.ts";
+import { DEFAULTS, readSettings, Tasks, type Asked, type Job, type Report, type TasksOptions, type Verdict } from "../src/core/tasks.ts";
 
 const folders: string[] = [];
 afterEach(() => folders.splice(0).forEach((folder) => rmSync(folder, { recursive: true })));

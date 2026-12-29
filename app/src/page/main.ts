@@ -13,6 +13,7 @@ import { showModels } from "./models.ts";
 import { Body, type Activity } from "./body.ts";
 import { voiceOf } from "./sound.ts";
 import { Markdown, showTyped } from "./markdown.ts";
+import { showProjects } from "./projects.ts";
 import { Speech } from "./speech.ts";
 import { showTodos } from "./todos.ts";
 import { showVoice } from "./voice.ts";
@@ -272,7 +273,8 @@ if (state.character) {
   signIn.hidden = state.signedIn;
   form.hidden = !state.signedIn;
   if (state.signedIn) signedIn();
-  showChats(state.chats, change);
+  const chatBar = showChats(state.chats, change);
+  showProjects(state.projects, state.chats, state.character.name, chatBar);
   microphone = new Microphone(state.microphone, {
     name: state.character.name,
     busy: () => waiting || speech.audible,

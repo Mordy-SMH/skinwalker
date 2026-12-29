@@ -11,9 +11,10 @@ import { Folders } from "../core/folders.ts";
 import { Memory } from "../core/memory.ts";
 import type { Piece } from "../core/cues.ts";
 import { Narrator, type Part } from "../core/narrator.ts";
+import { Projects } from "../core/projects.ts";
 import { save } from "../core/save.ts";
 import type { Spot } from "../core/spot.ts";
-import { readSettings as readAgentSettings, Tasks, type AgentSettings } from "../core/tasks.ts";
+import { readSettings as readAgentSettings, harmless, Tasks, type AgentSettings } from "../core/tasks.ts";
 import { Todos, type TodoChange } from "../core/todos.ts";
 import { Whitelist } from "../core/whitelist.ts";
 import { carryOut } from "./actions.ts";
@@ -122,7 +123,7 @@ async function start(): Promise<void> {
   const whitelist = new Whitelist({
     file: join(data, "whitelist.json"),
     carryOut,
-    canChange: (path) => folders.canChange(path),
+    canChange: (path) => folders.canChange(path) || projects.canChange(path),
     record,
     changed,
   });
@@ -137,6 +138,16 @@ async function start(): Promise<void> {
   const brain = new CodexBrain(codex);
   app.on("will-quit", () => void brain.close());
 
+  const projects: Projects = new Projects({
+    folder: join(data, "projects"),
+    open: () => chats.open.project,
+    record,
+    changed: () => window.webContents.send("projects", projects.show()),
+    write: saveFromOutside,
+    discard: (path) => shell.trashItem(path),
+  });
+  if (projects.problem) problems.push(projects.problem);
+
   const scripts = join(app.getAppPath(), "../sandbox");
   let agentSettings = readAgentSettings(settings.agents);
   /** What ChatGPT's plan offers, once Codex has said so. */
@@ -150,6 +161,8 @@ async function start(): Promise<void> {
       const said = chats.open.recent(6000).filter(({ from }) => from === "user");
       return said.slice(-3).map(({ text }) => text).join("\n\n");
     },
+    projects,
+    project: () => chats.open.project,
     async consult(asked) {
       const other = new CodexBrain({ ...codex, reminder: "Call one tool, once." });
       other.use(brain.uses.model, brain.uses.effort);
@@ -189,7 +202,7 @@ async function start(): Promise<void> {
   const kept = join(data, "memory", chosen ?? "nobody");
   const memory = new Memory(kept);
   const chats: Chats = new Chats(kept, () => window.webContents.send("chats", chats.list()));
-  const assistant = character && new Assistant(brain, memory, chats, character, [whitelist, folders, tasks, todos]);
+  const assistant = character && new Assistant(brain, memory, chats, character, [whitelist, folders, projects, tasks, todos]);
   let pressing = false;
   /** Tell the chat when there is something to speak up about. It picks a quiet moment. */
   const look = () => {
@@ -269,6 +282,7 @@ async function start(): Promise<void> {
       access: access(),
       agents: agents(),
       todos: shownTodos(),
+      projects: projects.show(),
       pressing: !!assistant?.pressing,
       voice: voice.status,
       microphone: ears.status,
@@ -352,7 +366,7 @@ async function start(): Promise<void> {
     hush();
     return assistant ? assistant.leave(change) : change();
   };
-  handle("newChat", () => changeChats(() => leave(() => chats.start())));
+  handle("newChat", (project) => changeChats(() => leave(() => chats.start(projects.get(String(project))?.id))));
   handle("openChat", (id) => changeChats(() => leave(() => chats.switchTo(String(id)))));
   handle("deleteChat", (id) => {
     const remove = () => chats.remove(String(id));
@@ -361,6 +375,71 @@ async function start(): Promise<void> {
   handle("renameChat", (choice) => {
     const { id, name } = choice as { id: string; name: string };
     return changeChats(() => chats.rename(String(id), String(name)));
+  });
+  handle("moveChat", (choice) => {
+    const { id, project } = choice as { id: string; project: string };
+    return changeChats(() => {
+      chats.move(String(id), projects.get(String(project))?.id ?? "");
+      assistant?.refresh();
+    });
+  });
+  // Only the buttons on the Projects screen send these.
+  handle("projects", () => projects.show());
+  handle("addProject", async (name) => {
+    let id = "";
+    const problem = await attempt(() => (id = projects.add(String(name))));
+    return problem ? { problem } : { id };
+  });
+  /** Change a project. The character is told about it when a conversation begins, so the next message starts one. */
+  const changeProject = (work: () => unknown) =>
+    attempt(async () => {
+      await work();
+      assistant?.refresh();
+    });
+  handle("changeProject", (choice) => {
+    const { id, project } = choice as { id: string; project: { name: string; instructions: string } };
+    return changeProject(() => projects.change(String(id), { name: String(project.name), instructions: String(project.instructions) }));
+  });
+  handle("removeProject", (id) =>
+    changeProject(async () => {
+      if (tasks.uses(String(id))) throw new Error("An agent is working on it. Stop its task under Agents first.");
+      await projects.remove(String(id));
+      chats.leaveProject(String(id));
+    }),
+  );
+  handle("addProjectFiles", (choice) => {
+    const { id, kind } = choice as { id: string; kind: string };
+    return changeProject(async () => {
+      const { filePaths } = await dialog.showOpenDialog(window, {
+        title: "Choose what to copy into the project",
+        buttonLabel: "Copy into project",
+        properties: kind === "folder" ? ["openDirectory"] : ["openFile", "multiSelections"],
+      });
+      const left = filePaths.length ? projects.copy(String(id), filePaths) : 0;
+      if (left) throw new Error(`${left} ${left === 1 ? "file was" : "files were"} left out: over 20 MB, or with a name that is too long or unusual. The rest is in the project.`);
+    });
+  });
+  handle("removeProjectFile", (choice) => {
+    const { id, path } = choice as { id: string; path: string };
+    return changeProject(() => projects.removeFile(String(id), String(path)));
+  });
+  const openPath = async (path: string) => {
+    const problem = await shell.openPath(path);
+    if (problem) throw new Error(problem);
+  };
+  handle("openProjectFile", (choice) => {
+    const { id, path } = choice as { id: string; path: string };
+    return attempt(() => {
+      const target = projects.pathOf(String(id), String(path));
+      return harmless(target) ? openPath(target) : shell.showItemInFolder(target);
+    });
+  });
+  handle("showProjectFiles", (choice) => {
+    const { id, which } = choice as { id: string; which: string };
+    return attempt(() => {
+      const folder = projects.folderOf(String(id));
+      return openPath(which === "earlier" ? projects.earlierOf(String(id)) : folder);
+    });
   });
   // Only the buttons on the Access screen send these.
   handle("decide", (choice) => {
