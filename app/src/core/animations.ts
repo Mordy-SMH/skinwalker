@@ -1,5 +1,6 @@
 import type { Task } from "./tasks.ts";
 import type { Lists } from "./whitelist.ts";
+import type { Todo } from "./todos.ts";
 
 /** What a character can be doing. Their animation repeats for as long as it lasts. */
 export const STATES = ["idle", "quiet", "typing", "thinking", "talking"] as const;
@@ -10,6 +11,8 @@ export const MOMENTS = [
   "reply_started",
   "reply_finished",
   "touched",
+  "check_in",
+  "todo_done",
   "request_waiting",
   "request_approved",
   "request_declined",
@@ -87,4 +90,12 @@ export function taskMoment(before: Task[], after: Task[]): Moment | null {
     if (was.get(id) !== state && state === "failed") return "task_failed";
   }
   return null;
+}
+
+/** What happened to the user's to-dos between two looks at the list. */
+export function todoMoment(before: Todo[], after: Todo[]): Moment | null {
+  const was = new Map(before.map((todo) => [todo.id, todo]));
+  const known = after.filter(({ id }) => was.has(id));
+  if (known.some(({ id, doneAt }) => (doneAt ?? 0) > (was.get(id)!.doneAt ?? 0))) return "todo_done";
+  return known.some(({ id, asked }) => asked > was.get(id)!.asked) ? "check_in" : null;
 }

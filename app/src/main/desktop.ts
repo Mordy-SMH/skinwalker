@@ -17,6 +17,10 @@ interface Options {
   useVoice(on: boolean): void;
   isListening(): boolean;
   useMicrophone(on: boolean): void;
+  isPaused(): boolean;
+  pauseCheckIns(minutes: number): void;
+  /** The user answered a check-in with a button. */
+  answer(answer: "done" | "later"): void;
 }
 
 /**
@@ -62,6 +66,7 @@ export class Desktop {
     this.listen("desktop:over", (over) => this.window.setIgnoreMouseEvents(over !== true));
     this.listen("desktop:open", options.openChat);
     this.listen("desktop:menu", () => this.popUp());
+    this.listen("desktop:answer", (answer) => (answer === "done" || answer === "later") && options.answer(answer));
     this.listen("desktop:drag", (grip) => this.drag(grip as Point));
     this.listen("desktop:drop", () => this.change({ feet: feetOf(this.window.getBounds()) }));
 
@@ -98,11 +103,12 @@ export class Desktop {
   /** While the chat is in use the character is there, so that there is only one of them and nothing covers the words. */
   goToChat(inChat: boolean): void {
     this.inChat = inChat;
+    if (inChat) this.send("aside", null);
     this.update();
   }
 
   /** Tell the page something. */
-  send(channel: "part" | "waiting" | "hush", value?: unknown): void {
+  send(channel: "part" | "waiting" | "hush" | "aside", value?: unknown): void {
     if (!this.window.isDestroyed()) this.window.webContents.send(channel, value);
   }
 
@@ -168,6 +174,12 @@ export class Desktop {
         type: "checkbox",
         checked: this.options.isListening(),
         click: ({ checked }) => this.options.useMicrophone(checked),
+      },
+      {
+        label: "Pause check-ins for an hour",
+        type: "checkbox",
+        checked: this.options.isPaused(),
+        click: ({ checked }) => this.options.pauseCheckIns(checked ? 60 : 0),
       },
       { label: "Size", submenu: (Object.keys(SIZES) as Size[]).map((name) => size(labels[name], name)) },
       { type: "separator" },

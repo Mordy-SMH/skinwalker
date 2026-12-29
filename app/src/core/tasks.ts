@@ -161,6 +161,10 @@ export class Tasks implements Toolbox {
     return this.list.some((task) => !task.told && task.state !== "stopped");
   }
 
+  pressing(): boolean {
+    return this.untold;
+  }
+
   news(): string[] {
     const over = this.list.filter((task) => !task.told);
     for (const task of over) task.told = true;

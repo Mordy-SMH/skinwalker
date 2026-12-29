@@ -1,11 +1,13 @@
 import type { Animations } from "./core/animations.ts";
 import type { Limit, Message, Model } from "./core/brain.ts";
+import type { CheckIns } from "./core/check-ins.ts";
 import type { ChatList } from "./core/chats.ts";
 import type { Folder } from "./core/folders.ts";
 import type { Heard } from "./core/listener.ts";
 import type { Part } from "./core/narrator.ts";
 import type { Point } from "./core/spot.ts";
 import type { AgentSettings, Task } from "./core/tasks.ts";
+import type { Todo, TodoChange } from "./core/todos.ts";
 import type { Lists } from "./core/whitelist.ts";
 import type { Provider } from "./main/agents.ts";
 import type { EarsStatus } from "./main/ears.ts";
@@ -26,6 +28,9 @@ export interface State {
   signedIn: boolean;
   access: Access;
   agents: Agents;
+  todos: Todos;
+  /** Whether there is something the character should speak up about. */
+  pressing: boolean;
   voice: VoiceStatus;
   microphone: EarsStatus;
   chats: ChatList;
@@ -37,10 +42,17 @@ export interface State {
 export interface Agents {
   /** The latest first. */
   tasks: Task[];
-  /** Whether there is a result the character hasn't told the user about. */
-  untold: boolean;
   settings: AgentSettings;
   providers: Provider[];
+}
+
+/** The user's to-do list, and when the character asks about it. */
+export interface Todos {
+  /** In the order to show them. */
+  list: Todo[];
+  /** Milliseconds since 1970. In the past when check-ins aren't paused. */
+  pausedUntil: number;
+  settings: CheckIns;
 }
 
 /** What a change to the chats led to. */
@@ -69,7 +81,7 @@ export interface Bridge {
   /** These two resolve to an error message, or null if all went well. */
   signIn(): Promise<string | null>;
   say(text: string): Promise<string | null>;
-  /** Let the character tell about results that came in. Resolves like `say`. */
+  /** Let the character speak up about what came up. Resolves like `say`. */
   tellNews(): Promise<string | null>;
   /** Cut a reply short, and the voice too. */
   stop(): Promise<void>;
@@ -79,6 +91,16 @@ export interface Bridge {
   deleteChat(id: string): Promise<Shown>;
   /** An empty name brings back the chat's first words. */
   renameChat(id: string, name: string): Promise<Shown>;
+  // These resolve to an error message or null.
+  addTodo(todo: TodoChange): Promise<string | null>;
+  changeTodo(id: string, todo: TodoChange): Promise<string | null>;
+  finishTodo(id: string, done: boolean): Promise<string | null>;
+  removeTodo(id: string): Promise<string | null>;
+  /** No questions for some minutes. 0 ends that. */
+  pauseCheckIns(minutes: number): Promise<string | null>;
+  useCheckIns(settings: CheckIns): Promise<string | null>;
+  /** Have the character ask about everything on the list after some seconds, whatever the settings say. */
+  tryCheckIn(seconds: number): Promise<string | null>;
   /** What the user can switch to, asked fresh each time, and what is in use. Null if Codex can't say. */
   models(): Promise<Models | null>;
   /** Used from the next message on. */
@@ -113,9 +135,18 @@ export interface Bridge {
   onChats(listener: (chats: ChatList) => void): void;
   onAccess(listener: (access: Access) => void): void;
   onAgents(listener: (agents: Agents) => void): void;
+  onTodos(listener: (todos: Todos) => void): void;
+  /** Whether there is something to speak up about. */
+  onPressing(listener: (pressing: boolean) => void): void;
   onPart(listener: (part: Part) => void): void;
   /** Say what is left at once, without a sound. */
   onHush(listener: () => void): void;
+}
+
+/** What the character says by themselves on the desktop, where the chat can't be read. */
+export interface Aside {
+  /** How many to-dos it is about. One can be marked done right there. */
+  todos: number;
 }
 
 /** What the character on the desktop can do. Preload puts it on `window.desktop`. */
@@ -130,6 +161,8 @@ export interface DesktopBridge {
   /** Follow the mouse, which holds the character at this place in the window. */
   drag(grip: Point): void;
   drop(): void;
+  /** Answer a check-in: it is done, or ask again in ten minutes. */
+  answer(answer: "done" | "later"): void;
   /** Where the mouse is, from the window's corner. It can be anywhere on the screen. */
   onMouse(listener: (mouse: Point) => void): void;
   onPart(listener: (part: Part) => void): void;
@@ -137,4 +170,6 @@ export interface DesktopBridge {
   onHush(listener: () => void): void;
   /** Whether a reply is on its way. */
   onWaiting(listener: (waiting: boolean) => void): void;
+  /** What comes next needs words on the desktop, or null when they have to go. */
+  onAside(listener: (aside: Aside | null) => void): void;
 }

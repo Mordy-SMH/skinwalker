@@ -3,6 +3,7 @@ import type { DesktopBridge } from "../bridge.ts";
 import { Body, type Activity } from "./body.ts";
 import { voiceOf } from "./sound.ts";
 import { Speech } from "./speech.ts";
+import { showAside } from "./aside.ts";
 
 declare global {
   interface Window {
@@ -27,10 +28,10 @@ const { url, animations } = await desktop.character();
 await view.load(url);
 const body = new Body(view, animations);
 
+const aside = showAside(desktop);
 const speech = new Speech(
   {
-    // The words are in the chat.
-    text() {},
+    text: (more) => aside.add(more),
     mood: (name) => view.setExpression(name),
     gesture: (name) => body.gesture(name),
     mouth: (visemes) => view.setVisemes(visemes),
@@ -96,7 +97,7 @@ requestAnimationFrame(function frame(now) {
   body.update(doing, seconds);
   view.render(seconds);
   // They move, so this can change while the mouse is still.
-  const isOver = !!press || view.isDrawnAt(mouse.x, mouse.y);
+  const isOver = !!press || aside.isAt(mouse) || view.isDrawnAt(mouse.x, mouse.y);
   if (isOver !== over) desktop.over((over = isOver));
 });
 
