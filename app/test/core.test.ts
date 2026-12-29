@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { Assistant } from "../src/core/assistant.ts";
 import type { Brain, Session } from "../src/core/brain.ts";
+import type { Thinking } from "../src/core/thinking.ts";
 import { Chats } from "../src/core/chats.ts";
 import { Memory } from "../src/core/memory.ts";
 import { mend } from "../src/core/markdown.ts";
@@ -453,10 +454,10 @@ describe("chats", () => {
 });
 
 describe("assistant", () => {
-  function setUp(script: (session: Session, say: (text: string) => void) => Promise<void> | void, stop = () => {}) {
+  function setUp(script: (session: Session, say: (text: string) => void, think: (text: string) => void) => Promise<void> | void, stop = () => {}) {
     let session: Session;
     const begin = vi.fn(async (given: Session) => void (session = given));
-    const brain: Brain = { begin, reply: async (_, say) => script(session, say), stop: async () => stop() };
+    const brain: Brain = { begin, reply: async (_, say, think) => script(session, say, think!), stop: async () => stop() };
     const folder = temporary();
     const [memory, chats] = [new Memory(folder), new Chats(folder)];
     const character = { name: "Pip", persona: "A small robot.", moods: ["neutral", "happy"], gestures: ["nod"] };
@@ -472,6 +473,39 @@ describe("assistant", () => {
       { from: "user", text: "hello" },
       { from: "character", text: "Hi!" },
     ]);
+  });
+
+  test("keeps the thinking and the steps apart from the words", async () => {
+    const { assistant, chats, memory, begin } = setUp(async (session, say, think) => {
+      think("**Tea");
+      think("**");
+      await session.callTool("remember", { fact: "Likes tea" });
+      await session.callTool("fly", {});
+      say("[happy] Noted!");
+    });
+    const seen: Thinking[] = [];
+    let words = "";
+    await assistant.say("I like tea", (piece) => piece.type === "text" && (words += piece.text), (thinking) => seen.push(thinking));
+    const parts = [
+      { type: "summary", text: "**Tea**" },
+      { type: "step", name: "Remember", about: "Likes tea" },
+      { type: "step", name: "Fly", problem: "There is no tool called fly." },
+    ];
+    expect(memory.facts).toEqual(["Likes tea"]);
+    expect(words).toBe("Noted!");
+    expect(seen[0]).toEqual({ parts: [{ type: "summary", text: "**Tea" }] });
+    expect(seen.at(-1)).toEqual({ parts, seconds: 1 });
+    expect(chats.open.recent(100).at(-1)).toEqual({ from: "character", text: "Noted!", thinking: { parts, seconds: 1 } });
+    expect(begin).toHaveBeenCalledTimes(1);
+  });
+
+  test("thinking survives a restart, and a damaged one costs only itself", () => {
+    const folder = temporary();
+    const thinking: Thinking = { parts: [{ type: "summary", text: "**Hm**" }], seconds: 4 };
+    const { open } = new Chats(folder);
+    open.add({ from: "character", text: "Hi.", thinking });
+    open.add({ from: "character", text: "Ho.", thinking: { parts: [null, { type: "step" }] } as any });
+    expect(new Chats(folder).open.recent(100)).toEqual([{ from: "character", text: "Hi.", thinking }, { from: "character", text: "Ho." }]);
   });
 
   test("tells news by itself, but does nothing else until the user speaks", async () => {
@@ -501,7 +535,7 @@ describe("assistant", () => {
     await assistant.tellNews(() => {});
     expect(replies[0]).toContain("<app>A task is done.</app>");
     expect(results).toEqual([true, false]);
-    expect(chats.open.recent(100)).toEqual([{ from: "character", text: "It's done!" }]);
+    expect(chats.open.recent(100)).toMatchObject([{ from: "character", text: "It's done!" }]);
     // Nothing new, so nothing to say.
     await assistant.tellNews(() => {});
     expect(replies.length).toBe(1);

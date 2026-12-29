@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renam
 import { join } from "node:path";
 import type { Message } from "./brain.ts";
 import { save } from "./save.ts";
+import { readThinking } from "./thinking.ts";
 
 const MAX_TITLE = 80;
 const UNTITLED = "New chat";
@@ -201,8 +202,10 @@ export class Chats {
 /** Skip a line that was cut off by a crash. */
 function parse(line: string): Message[] {
   try {
-    const { from, text } = JSON.parse(line) as Message;
-    return typeof text === "string" && (from === "user" || from === "character") ? [{ from, text }] : [];
+    const { from, text, thinking: kept } = JSON.parse(line) as Message;
+    if (typeof text !== "string" || (from !== "user" && from !== "character")) return [];
+    const thinking = readThinking(kept);
+    return [{ from, text, ...(thinking && { thinking }) }];
   } catch {
     return [];
   }
