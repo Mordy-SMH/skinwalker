@@ -29,6 +29,7 @@ const bridge: Bridge = {
   answerTask: (id, text) => ipcRenderer.invoke("answerTask", { id, text }),
   removeTask: (id) => ipcRenderer.invoke("removeTask", id),
   showTaskFiles: (id) => ipcRenderer.invoke("showTaskFiles", id),
+  followTaskLink: (link) => ipcRenderer.invoke("followTaskLink", link),
   onVoice: (listener) => void ipcRenderer.on("voice", (_, voice) => listener(voice)),
   onMicrophone: (listener) => void ipcRenderer.on("microphone", (_, microphone) => listener(microphone)),
   onHeard: (listener) => void ipcRenderer.on("heard", (_, heard) => listener(heard)),
