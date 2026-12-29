@@ -7,6 +7,7 @@ import type { Heard } from "./core/listener.ts";
 import type { Part } from "./core/narrator.ts";
 import type { Point } from "./core/spot.ts";
 import type { AgentSettings, Task } from "./core/tasks.ts";
+import type { Thinking } from "./core/thinking.ts";
 import type { Todo, TodoChange } from "./core/todos.ts";
 import type { Lists } from "./core/whitelist.ts";
 import type { Provider } from "./main/agents.ts";
@@ -143,6 +144,8 @@ export interface Bridge {
   /** Whether there is something to speak up about. */
   onPressing(listener: (pressing: boolean) => void): void;
   onPart(listener: (part: Part) => void): void;
+  /** What goes on behind the reply on its way, whole each time. It is never spoken. */
+  onThinking(listener: (thinking: Thinking) => void): void;
   /** Say what is left at once, without a sound. */
   onHush(listener: () => void): void;
 }

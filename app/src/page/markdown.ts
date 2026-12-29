@@ -73,7 +73,7 @@ export class Markdown {
 
   constructor(
     private readonly element: HTMLElement,
-    private readonly files: Files,
+    private readonly files: Files = NO_FILES,
   ) {}
 
   get empty(): boolean {

@@ -1,8 +1,8 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
-/** What the fake model does next: say something, or ask for a tool. `as` changes the raw request. */
-export type Step = { say: string } | { call: string; args: Record<string, unknown>; as?: object } | { fail: string };
+/** What the fake model does next: say something, or ask for a tool. `as` changes the raw request. It can think first, in sections of a summary. */
+export type Step = ({ say: string } | { call: string; args: Record<string, unknown>; as?: object }) & { think?: string[] } | { fail: string };
 
 /** Every tool in a request. Newer models are told in their input, older ones in `tools`. */
 export function toolsIn(request: any): string[] {
@@ -30,6 +30,17 @@ export async function fakeModel(steps: Step[]) {
     const send = (type: string, data: object) =>
       response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
     send("response.created", { response: { id } });
+    if (step.think) {
+      const summary = step.think.map((text) => ({ type: "summary_text", text }));
+      const thought = { type: "reasoning", id: `t${id}`, summary };
+      send("response.output_item.added", { output_index: 0, item: { ...thought, summary: [] } });
+      summary.forEach(({ text }, summary_index) => {
+        send("response.reasoning_summary_part.added", { item_id: thought.id, output_index: 0, summary_index });
+        for (const delta of text.match(/.{1,5}/gs) ?? [])
+          send("response.reasoning_summary_text.delta", { item_id: thought.id, output_index: 0, summary_index, delta });
+      });
+      send("response.output_item.done", { output_index: 0, item: thought });
+    }
     const item =
       "say" in step
         ? { type: "message", id, role: "assistant", content: [{ type: "output_text", text: step.say }] }
