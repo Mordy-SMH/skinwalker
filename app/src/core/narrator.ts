@@ -31,8 +31,13 @@ interface Block {
   ends(row: string, first: boolean): boolean;
 }
 
+/** The start of an item in a list. */
+const ITEM = /^\s*(?:[-+*]|\d{1,3}[.)])[ \t]$/;
+
 /** The block that starts here, if this is how its line starts. */
-function blockAt(row: string): Block | null {
+function blockAt(row: string, inList: boolean): Block | null {
+  // Each of these counts line by line. What is indented under an item belongs to it.
+  if (ITEM.test(row) || /^\s*(?:>|#{1,6}[ \t])$/.test(row) || (inList && /^(?: {2}|\t)$/.test(row))) return { ends: () => true };
   const mark = /^[\s>]*(`{3}|~{3}|\||\$\$|\\\[)$/.exec(row)?.[1];
   if (!mark) return null;
   // Each row of a table counts by itself.
@@ -54,8 +59,8 @@ function blockAt(row: string): Block | null {
 
 /**
  * Cuts a reply into lines while it streams in, and has each one spoken. Lines
- * come out in order. One without sound comes out as plain pieces, and so do code,
- * tables and formulas, which are no good to listen to.
+ * come out in order. One without sound comes out as plain pieces, and so does
+ * everything that isn't a plain sentence: code, tables, formulas, lists, headings and quotes.
  */
 export class Narrator {
   private line: Piece[] = [];
@@ -64,6 +69,7 @@ export class Narrator {
   private row = "";
   private block: Block | null = null;
   private first = false;
+  private inList = false;
   private queue: Promise<void> = Promise.resolve();
   private hushed = false;
   private readonly silence: Promise<null>;
@@ -91,7 +97,9 @@ export class Narrator {
         this.first = false;
       } else {
         this.words += letter;
-        this.block = blockAt(row);
+        this.block = blockAt(row, this.inList);
+        if (ITEM.test(row)) this.inList = true;
+        else if (/^\S/.test(row)) this.inList = false;
         this.first = !!this.block;
         if (!this.block && !lineEnds(this.words)) continue;
       }
@@ -142,10 +150,9 @@ function wordsOf(pieces: Piece[]): string {
   const words = pieces
     .map((piece) => (piece.type === "text" ? (piece.quiet ? "" : piece.text) : piece.type === "gesture" ? (SOUNDS[piece.gesture] ?? "") : ""))
     .join("")
-    // Items of a list and headings often end without a mark, so make them sound apart.
-    .replace(/([\p{L}\p{N}][*_`)"]*)[ \t]*\n(?=\s*(?:[-*+#]|\d+[.)]|\n))/gu, "$1,\n")
     .replace(/^[\s>]*(?:[-*_] *){3,}$/gm, "")
-    .replace(/^[\s>]*[-+*]\s+(?:\[[ x]\]\s)?/gim, "")
+    // The start of a list, which isn't said, comes with the words before it.
+    .replace(/(^|\n)\s*(?:[-+*]|\d{1,3}[.)])\s$/, "$1")
     // Brackets would be read as instructions, so only the ones above may stay.
     .replace(/\[(?!(?:sigh|laughter)\] )([^\]]*)\](?:\([^)]*\))?/g, "$1")
     .replace(/https?:\/\/\S+/g, "link")

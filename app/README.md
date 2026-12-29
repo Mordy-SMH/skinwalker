@@ -105,7 +105,7 @@ The character sees only the open chat. The facts they remember are shared by all
 
 Replies can hold headings, lists, tables, links, formulas (`\( \)`, `\[ \]` and `$$`) and code blocks with colors and a **Copy** button. The model is told to use them only for what is better read than said. What you type stays as you typed it, except for code blocks between lines of three backticks.
 
-- **Code blocks, tables and formulas are never read out loud.** They appear at once and the voice goes on with the next sentence. `src/core/narrator.ts` decides that.
+- **Only plain sentences are read out loud**, never code blocks, tables, formulas, lists, headings or quotes. Those appear at once and the voice goes on with the next sentence. `src/core/narrator.ts` decides that.
 - **Nothing in a reply is read as HTML**, because a reply can quote files. `src/page/markdown.ts` builds each element itself. Pictures become links, so showing a reply never contacts a website.
 - **Links open in your browser when you click them.** Point at one to see where it really goes.
 

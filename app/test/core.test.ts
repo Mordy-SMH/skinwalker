@@ -179,15 +179,15 @@ describe("narrator", () => {
     expect(shown[1]).toBe("🦈 …");
   });
 
-  test("shows code, tables and formulas without saying them", async () => {
+  test("says only the plain sentences", async () => {
     const { narrator, say, asked, shown } = setUp();
     const reply =
       "Like so:\n\n```py\nprint(1). # Not a line to say.\n\n```\nNow **a_b** costs 2 * 3:\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n" +
-      "\\[ x^2 \\]\n---\n- eggs\n- [ ] milk\n\nIt's `done`, ```really``` done.\n~~~\nnever closed";
+      "\\[ x^2 \\]\n---\n# Title\nTo buy:\n- eggs\n- [ ] milk. And more.\n  1. nested\n\n  still milk\n> quoted\n\nThen:\n1. one\n2) two\n\n* * *\n*Wow*, it's `done`, ```really``` done.\n~~~\nnever closed";
     // Any split of the stream gives the same.
     say(...reply.match(/[\s\S]{1,3}/g)!);
     await narrator.end();
-    expect(asked).toEqual(["Like so:", "Now a b costs 2 times 3:", "eggs, milk", "It's done, really done."]);
+    expect(asked).toEqual(["Like so:", "Now a b costs 2 times 3:", "To buy:", "Then:", "Wow, it's done, really done."]);
     expect(shown.join("").replace(/[()]/g, "")).toBe(reply.replace(/[()]/g, ""));
   });
 
