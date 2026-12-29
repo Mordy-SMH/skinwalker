@@ -45,7 +45,11 @@ protocol.registerSchemesAsPrivileged([
 
 app.on("web-contents-created", (_, contents) => {
   contents.on("will-navigate", (event) => event.preventDefault());
-  contents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // A link the user clicked in the chat goes to their browser.
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
 });
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -339,6 +343,8 @@ function createWindow(): BrowserWindow {
     webPreferences: { preload: join(app.getAppPath(), "dist/preload/index.cjs"), autoplayPolicy: "no-user-gesture-required" },
   });
   window.webContents.session.setPermissionRequestHandler((contents, permission, answer, details) => {
+    // The button that copies code.
+    if (permission === "clipboard-sanitized-write") return answer(contents === window.webContents);
     // Only the chat may listen, and nothing may use a camera.
     const kinds = (permission === "media" && (details as MediaAccessPermissionRequest).mediaTypes) || [];
     answer(contents === window.webContents && kinds.length > 0 && kinds.every((kind) => kind === "audio"));
