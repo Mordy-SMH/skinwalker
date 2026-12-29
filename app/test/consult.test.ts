@@ -15,19 +15,20 @@ async function run(calls: [string, Record<string, unknown>][]) {
     },
     stop: async () => {},
   };
-  return { answer: await consult(brain, asked), session: session!, message };
+  return { verdict: await consult(brain, { name: "Pip", persona: "A grumpy robot." }, asked), session: session!, message };
 }
 
 test("sees the task and nothing else", async () => {
-  const { answer, session, message } = await run([["answer", { answer: " Python. " }]]);
-  expect(answer).toBe("Python.");
+  const { verdict, session, message } = await run([["answer", { says: "Read the brief.", answer: " Python. " }]]);
+  expect(verdict).toEqual({ says: "Read the brief.", answer: "Python." });
+  expect(session.instructions).toContain("A grumpy robot.");
   expect(session.history).toEqual([]);
   expect(session.tools.map(({ name }) => name)).toEqual(["answer", "ask_user"]);
   for (const part of ["a snake game please", "Make snake.", "Size?", "Big", "Which language?"]) expect(message).toContain(part);
 });
 
 test("leaves it to the user when in doubt", async () => {
-  expect((await run([])).answer).toBeNull();
-  expect((await run([["answer", { answer: "" }]])).answer).toBeNull();
-  expect((await run([["ask_user", { why: "taste" }], ["answer", { answer: "x" }]])).answer).toBeNull();
+  expect((await run([])).verdict.answer).toBeNull();
+  expect((await run([["answer", { answer: "" }]])).verdict.answer).toBeNull();
+  expect((await run([["ask_user", { says: "Wait." }], ["answer", { answer: "x" }]])).verdict).toEqual({ says: "Wait.", answer: null });
 });

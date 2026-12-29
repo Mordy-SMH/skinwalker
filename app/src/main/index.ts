@@ -145,7 +145,7 @@ async function start(): Promise<void> {
       other.use(brain.uses.model, brain.uses.effort);
       const late = setTimeout(() => void other.close(), 120_000);
       try {
-        return await consult(other, asked);
+        return await consult(other, character ?? { name, persona: "" }, asked);
       } finally {
         clearTimeout(late);
         void other.close();

@@ -674,12 +674,6 @@ body:has(#show-agents[aria-expanded="true"]) #show-access {
   white-space: nowrap;
 }
 
-.screen .report {
-  max-height: 320px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-}
-
 #agent-settings label {
   display: flex;
   gap: 10px;
@@ -708,14 +702,51 @@ body:has(#show-agents[aria-expanded="true"]) #show-access {
   font-size: 13px;
 }
 
-.screen .question {
-  margin: 8px 0;
-  padding-left: 12px;
-  border-left: 3px solid var(--accent);
+/* What the character and an agent say to each other. */
+.talk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.talk .said {
+  max-width: 88%;
+  padding: 7px 13px;
+  border-radius: 16px;
   white-space: pre-wrap;
 }
 
-.screen .question textarea {
+.talk .said > p {
+  margin: 0 !important;
+}
+
+.talk small {
+  color: var(--quiet);
+}
+
+.talk .agent {
+  align-self: flex-start;
+  border-bottom-left-radius: 5px;
+  background: var(--back);
+}
+
+.talk .character,
+.talk .user {
+  align-self: flex-end;
+  border-bottom-right-radius: 5px;
+  background: #4a2a30;
+}
+
+.talk .user {
+  background: var(--accent);
+}
+
+.talk .user small {
+  color: inherit;
+}
+
+.talk textarea {
   width: 100%;
   background: var(--back);
 }

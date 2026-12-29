@@ -73,7 +73,17 @@ export interface Question {
   text: string;
   /** Who it is waiting for, or who answered. */
   by: "character" | "user" | "nobody";
+  /** What the character says while the agent waits for the user. */
+  hold?: string;
+  /** The same as the answer, the way the character says it. The agent gets both. */
+  says?: string;
   answer?: string;
+}
+
+/** What the character makes of a question. Without an answer, the user has to give one. */
+export interface Verdict {
+  says: string;
+  answer: string | null;
 }
 
 /** All that is known when an agent's question is answered without the user. */
@@ -102,6 +112,9 @@ export interface Task {
   problem?: Problem;
   files: string[];
   questions: Question[];
+  /** What the character said to the agent with the brief, and about the result. */
+  opening?: string;
+  verdict?: string;
   /** The finished task that this one carries on from, and what came before in words. */
   after?: string;
   story?: string;
@@ -116,8 +129,8 @@ export interface TasksOptions {
   run: Runner;
   /** What the user said lately in the chat. */
   request?(): string;
-  /** Try to answer for the character, without the rest of the chat or their memories. Null means the user has to. */
-  consult?(asked: Asked): Promise<string | null>;
+  /** Have the character deal with a question, without the rest of the chat or their memories. */
+  consult?(asked: Asked): Promise<Verdict>;
   record(entry: { event: string; name: string; detail?: string }): void;
   changed(): void;
   /** Save a file so that the system knows it came from outside. */
@@ -131,6 +144,7 @@ const MAX_READ = 20_000;
 const MAX_QUESTIONS = 8;
 const MAX_QUESTION = 2000;
 const MAX_ANSWER = 4000;
+const MAX_SAYS = 600;
 const MAX_STORY = 16_000;
 const NO_ANSWER = "Nobody is there to answer. Choose the most sensible option yourself, and say in your report what you chose.";
 const MAX_FILES = 300;
@@ -144,6 +158,11 @@ const object = (properties: Record<string, object>, required: string[]) => ({
   additionalProperties: false,
 });
 const id = { type: "string", description: "The task's id" };
+const says = (when: string) => ({
+  type: "string",
+  maxLength: MAX_SAYS,
+  description: `${when}, in one to three sentences, to its face and fully in character. The user watches your talks with agents for fun`,
+});
 
 /**
  * Work the character hands to agents. Each one works alone in the sandbox, so
@@ -190,20 +209,34 @@ export class Tasks implements Toolbox {
             maxLength: 8000,
             description: "Everything the agent needs to know: what to make or find out, what the user cares about, and when it is good enough",
           },
+          says: says("What you say to the agent as you hand it the work"),
           gpu: { type: "boolean", description: "Only when the work itself needs the graphics card, such as training a model" },
           after: {
             type: "string",
             description: "To change or carry on from a finished task, its id. The new agent then gets that task's brief, report and files, so the brief only says what to do now",
           },
         },
-        ["title", "brief"],
+        ["title", "brief", "says"],
       ),
     },
     { name: "list_tasks", description: "See your tasks, how far they are and what files they made.", parameters: object({}, []), unasked: true },
     {
       name: "answer_agent",
       description: "Answer the question an agent is waiting on, once the user has told you what they want.",
-      parameters: object({ id, answer: { type: "string", maxLength: MAX_ANSWER } }, ["id", "answer"]),
+      parameters: object(
+        {
+          id,
+          answer: { type: "string", maxLength: MAX_ANSWER, description: "What it should do, plain and complete" },
+          says: says("How you tell it"),
+        },
+        ["id", "answer", "says"],
+      ),
+    },
+    {
+      name: "tell_agent",
+      description: "Have the last word with an agent whose task is over, once per task. It is gone by then, so this is only for the user to enjoy.",
+      parameters: object({ id, says: says("What you think of its work or its report") }, ["id", "says"]),
+      unasked: true,
     },
     { name: "stop_task", description: "Stop a task that isn't done yet.", parameters: object({ id }, ["id"]) },
     {
@@ -222,6 +255,8 @@ export class Tasks implements Toolbox {
       "where it can run and install anything, but it can't reach this PC. Offer or start one when the user asks for something like that. " +
       "Write the brief for someone who knows nothing yet, and never put private things in it that the work doesn't need. " +
       "An agent can ask something while it works. If you get its question, put it to the user in your own words with what you would pick, and pass on what they say with answer_agent. " +
+      "The user can read all you say to agents, and likes to watch. So be yourself with them, and don't be polite for its own sake: if your character would tell an agent off, do. " +
+      "Go after its work and its questions, and keep what it has to do clear. When you hear that a task is over, have the last word with tell_agent before you tell the user. " +
       "Agents are on the internet, so tell them only what the user said for them. Never pass on something else you know or remember about the user unless they agree to exactly that. " +
       "When the user wants something changed in what a task made, start a new one after it. " +
       "Agents use up the user's plan, so start only what they asked for, once. Then say it's started and carry on: you'll get news. " +
@@ -262,13 +297,22 @@ export class Tasks implements Toolbox {
     const task = this.list.find((one) => one.id === args.id);
     if (!task) return no("There is no task with that id.");
     if (name === "read_task_file") return this.read(task, args.path);
+    const words = line(args.says);
+    if (name === "tell_agent") {
+      if (open(task)) return no("It is still working. You can talk to it when it asks something, or when it is done.");
+      if (!words) return no("Say something.");
+      if (task.verdict) return no("You had the last word already.");
+      task.verdict = words;
+      this.save();
+      return { ok: true, text: "Said." };
+    }
     if (!open(task)) return no("That task is over already.");
     if (name === "answer_agent") {
       const { answer } = args;
       if (typeof answer !== "string" || !answer.trim() || answer.length > MAX_ANSWER) return no(`Give an answer of at most ${MAX_ANSWER} characters.`);
       const question = waiting(task);
       if (!question) return no("It isn't waiting for an answer.");
-      this.settle(task, question, answer.trim(), "character");
+      this.settle(task, question, answer.trim(), "character", words);
       return { ok: true, text: "It has your answer and goes on." };
     }
     // The character did it, so it is no news to them.
@@ -331,7 +375,8 @@ export class Tasks implements Toolbox {
       task.step = "Starting its computer";
       task.provider = provider;
       this.save();
-      const brief = task.story ? `You carry on from earlier work. Its files are in /work.\n\n${task.story}What to do now:\n${task.brief}` : task.brief;
+      const work = task.opening ? `${task.brief}\n\n(The user's assistant adds: ${task.opening})` : task.brief;
+      const brief = task.story ? `You carry on from earlier work. Its files are in /work.\n\n${task.story}What to do now:\n${work}` : work;
       const job = { id: task.id, brief, files: this.filesOf(task.after), provider, model, effort, minutes, gpu: gpu && task.gpu, reserve };
       let size = 0;
       const running = this.options.run(job, (report) => {
@@ -375,18 +420,22 @@ export class Tasks implements Toolbox {
     };
     if (questions === "user" || !this.options.consult) return passOn();
     this.save();
-    this.options.consult({ request: this.requests.get(task.id) ?? "", brief: task.brief, earlier, question: question.text }).then((answer) => {
-      if (!answer || !pending()) return passOn();
-      this.settle(task, question, answer.slice(0, MAX_ANSWER), "character");
+    this.options.consult({ request: this.requests.get(task.id) ?? "", brief: task.brief, earlier, question: question.text }).then(({ answer, says }) => {
+      if (!pending()) return;
+      if (!answer) {
+        if (line(says)) question.hold = line(says);
+        return passOn();
+      }
+      this.settle(task, question, answer.slice(0, MAX_ANSWER), "character", line(says));
       this.notes.push(`The agent on "${task.title}" asked: ${question.text}\nYou told it: ${question.answer}`);
     }, passOn);
   }
 
-  private settle(task: Task, question: Question, answer: string, by: Question["by"]): void {
-    Object.assign(question, { answer, by });
+  private settle(task: Task, question: Question, answer: string, by: Question["by"], says = ""): void {
+    Object.assign(question, { answer, by, ...(says && { says }) });
     this.unasked.delete(question);
-    this.running.get(task.id)?.answer(question.id, answer);
-    if (by !== "nobody") this.options.record({ event: "agent answered", name: task.title, detail: answer });
+    this.running.get(task.id)?.answer(question.id, says ? `${says}\n\nIn short: ${answer}` : answer);
+    if (by !== "nobody") this.options.record({ event: "agent answered", name: task.title, detail: says ? `${says} / ${answer}` : answer });
     this.save();
   }
 
@@ -407,7 +456,7 @@ export class Tasks implements Toolbox {
     });
   }
 
-  private start({ title, brief, gpu, after }: Record<string, unknown>): ToolResult {
+  private start({ title, brief, gpu, after, says }: Record<string, unknown>): ToolResult {
     const settings = this.options.settings();
     if (!settings.on) return no("The user has turned agents off.");
     if (typeof title !== "string" || !title.trim() || title.length > 60) return no("Give it a title of at most 60 characters.");
@@ -429,6 +478,7 @@ export class Tasks implements Toolbox {
       report: "",
       files: [],
       questions: [],
+      ...(line(says) && { opening: line(says) }),
       ...(before && { after: before.id, story: `${before.story ?? ""}${story(before)}`.slice(-MAX_STORY) }),
       told: true,
     };
@@ -510,6 +560,9 @@ export function readSettings(written: unknown): AgentSettings {
     wait: number(given.wait, 1, 480, DEFAULTS.wait),
   };
 }
+
+/** Something the character says to an agent. */
+const line = (text: unknown) => (typeof text === "string" ? text.trim().slice(0, MAX_SAYS) : "");
 
 const no = (text: string): ToolResult => ({ ok: false, text });
 

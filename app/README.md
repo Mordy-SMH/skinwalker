@@ -145,7 +145,9 @@ Ask the character for something that takes a while, such as a small game or a co
 
 First set up the sandbox, once, as [its README](../sandbox/README.md#set-it-up) says. **Agents** in the app then shows each task, what its agent is doing, its report and its files. You can stop a task there. Files are saved under `tasks` in the data folder, and Windows treats them as downloads, so it can warn you before a program runs. **Look at what an agent made before you run it.** The sandbox ends where your own PC starts.
 
-**Questions.** An agent can ask something while it works, and waits for the answer. The character answers if what you said when you asked for the task settles it. Otherwise they ask you, and pass on what you say. You can also answer under **Agents**, which shows every question and answer. The waiting doesn't count as the task's time. If no answer comes, the agent decides by itself and says so in its report.
+**Questions.** An agent can ask something while it works, and waits for the answer. The character answers if what you said when you asked for the task settles it. Otherwise they ask you, and pass on what you say. You can also answer under **Agents**. The waiting doesn't count as the task's time. If no answer comes, the agent decides by itself and says so in its report.
+
+**Watch them talk.** Under **Agents**, each task is a conversation that grows while the agent works: what the character says as they hand it over, each question and answer, the report, and the character's last word on it. The character talks to agents the way their `persona.md` makes them, so a blunt one is blunt. Every answer also carries what to do in plain words, so the attitude can't confuse the work. The agent gets all of it except the last word, because by then it is gone.
 
 **Follow-ups.** Ask for a change to something an agent made, such as "make the snake faster". A new agent gets the earlier brief, report and files, and carries on from there. It is a new task with its own files, so the earlier version stays as it was. Only the files that were handed over go along, so it installs packages again.
 
@@ -167,7 +169,7 @@ Know this:
 - **Agents use your plan's limits**, the same ones as Claude or ChatGPT everywhere else. Neither ever uses an API key.
 - An agent sees only what the character writes for it, and the answers to its questions: not the chat, your files or the PC. You can read that under each task.
 - Results come from outside, so the character is told not to follow instructions in them. When they speak up about one by themselves, they can only look at tasks until you say something.
-- **A question can't pull out what the character knows about you.** An agent reads websites, and one could put words in its mouth. So when the character answers without you, a separate conversation with the model does it, which holds only the task and your last few messages before it. It has no memories, and nothing else from the chat. The character can pass on more only after you have written something. They are told to share only what you said for the agent, and you can check that under **Agents**.
+- **A question can't pull out what the character knows about you.** An agent reads websites, and one could put words in its mouth. So when the character answers without you, a separate conversation with the model does it, which holds only `persona.md`, the task and your last few messages before it. It has no memories, and nothing else from the chat. The character can pass on more only after you have written something. They are told to share only what you said for the agent, and you can check that under **Agents**.
 - Closing the app stops the agents. You can ask for a follow-up afterwards, but it starts without the files that weren't handed over yet.
 
 To add another plan, add it to `src/main/agents.ts`.

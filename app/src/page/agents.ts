@@ -1,5 +1,5 @@
 import type { Agents } from "../bridge.ts";
-import type { AgentSettings, Question, Task } from "../core/tasks.ts";
+import type { AgentSettings, Task } from "../core/tasks.ts";
 import { waiting } from "../core/waiting.ts";
 import { act, element, row } from "./cards.ts";
 import { panel } from "./panels.ts";
@@ -29,21 +29,43 @@ function fold(key: string, label: string, text: string): HTMLElement {
   return made;
 }
 
-function questionOf({ id, state }: Task, { text, answer, by }: Question, name: string): HTMLElement {
-  const made = element("div", "question", "");
-  made.append(element("p", "", `It asked: ${text}`));
-  const who = { character: name, user: "You", nobody: "Nobody" }[by];
-  if (by === "nobody") made.append(element("p", "label", "There was no answer, so the agent decided."));
-  else if (answer !== undefined) made.append(element("p", "", `${who} said: ${answer}`));
-  else if (state !== "working") made.append(element("p", "label", "It was never answered."));
-  else if (by === "character") made.append(element("p", "label", `${name} is thinking about it.`));
-  else {
-    const input = document.createElement("textarea");
-    input.rows = 1;
-    input.placeholder = `Answer here, or tell ${name}`;
-    input.setAttribute("aria-label", "Your answer");
-    made.append(input, row(act("Send the answer", "", () => skinwalker.answerTask(id, input.value))));
+/** One thing said, by whoever is on that side. */
+function said(who: "agent" | "character" | "user", name: string, text: string, ...more: HTMLElement[]): HTMLElement {
+  const made = element("div", `said ${who}`, "");
+  made.append(element("small", "", { agent: "Agent", character: name, user: "You" }[who]), element("p", "", text), ...more);
+  return made;
+}
+
+/** Everything that was said about a task, in order. It grows while the agent works. */
+function talkOf(task: Task, name: string): HTMLElement {
+  const { id, brief, opening, verdict, questions, state, step, report } = task;
+  const talk = element("div", "talk", "");
+  talk.setAttribute("role", "log");
+  talk.append(opening ? said("character", name, opening, fold(id, "The brief", brief)) : said("character", name, brief));
+  for (const { text, by, hold, says, answer } of questions) {
+    talk.append(said("agent", name, text));
+    if (hold) talk.append(said("character", name, hold));
+    if (by === "nobody") talk.append(element("p", "label", "Nobody answered, so the agent decided by itself."));
+    else if (answer !== undefined)
+      talk.append(by === "user" ? said("user", name, answer) : said("character", name, says ?? answer, ...(says ? [element("p", "label", `In short: ${answer}`)] : [])));
+    else if (state !== "working") talk.append(element("p", "label", "It never got an answer."));
+    else if (by === "character") talk.append(element("p", "label", `${name} is thinking of an answer…`));
+    else talk.append(answerBox(id, name));
   }
+  if (state === "waiting" || state === "working") talk.append(element("p", "step", step));
+  // Why a task ended early is mostly the app's own explanation.
+  if (report) talk.append(state !== "done" ? element("p", "label", report) : said("agent", name, report));
+  if (verdict) talk.append(said("character", name, verdict));
+  return talk;
+}
+
+function answerBox(id: string, name: string): HTMLElement {
+  const made = element("div", "answer", "");
+  const input = document.createElement("textarea");
+  input.rows = 1;
+  input.placeholder = `Answer here, or tell ${name}`;
+  input.setAttribute("aria-label", "Your answer");
+  made.append(input, row(act("Send the answer", "", () => skinwalker.answerTask(id, input.value))));
   return made;
 }
 
@@ -53,7 +75,7 @@ function took(ms: number): string {
 }
 
 function taskCard(task: Task, name: string): HTMLElement {
-  const { id, title, brief, state, step, started, ended, report, problem, files, provider, gpu, questions } = task;
+  const { id, title, state, started, ended, problem, files, provider, gpu } = task;
   const made = document.createElement("article");
   made.dataset.state = state;
   const facts = [
@@ -64,12 +86,9 @@ function taskCard(task: Task, name: string): HTMLElement {
   ];
   made.append(element("strong", "", title), element("p", "label", facts.join(" · ")));
   const open = state === "waiting" || state === "working";
-  if (open) made.append(element("p", "step", step));
-  made.append(...questions.map((question) => questionOf(task, question, name)));
+  made.append(talkOf(task, name));
   if (problem === "setup") made.append(element("p", "warning", "Set up or repair the sandbox first: sandbox/README.md in the project's folder says how."));
   if (problem === "sign-in" && provider === "claude") made.append(element("p", "warning", "Sign in to Claude below, then ask for it again."));
-  if (report) made.append(element("p", "report", report));
-  made.append(fold(id, "What the agent was asked", brief));
   made.append(
     row(
       ...(open ? [act("Stop", "quiet", () => skinwalker.stopTask(id))] : []),
@@ -95,10 +114,12 @@ function cardOf(task: Task, name: string): HTMLElement {
 function drawTasks({ tasks }: Agents, name: string): void {
   const busy = tasks.filter(({ state }) => state === "working");
   const asking = busy.find(waiting);
+  const talking = busy.find(({ questions }) => questions.some(({ answer }) => answer === undefined));
   working.hidden = !busy.length;
   working.classList.toggle("asking", !!asking);
   working.textContent = asking
     ? `The agent on "${asking.title}" asks: ${waiting(asking)!.text}`
+    : talking ? `${name} is dealing with the agent on "${talking.title}". Watch them`
     : busy.length === 1 ? `Agent working on "${busy[0]!.title}": ${busy[0]!.step}` : `${busy.length} agents are working. See how far they are`;
   const drawn = tasks.map((task) => cardOf(task, name));
   cards = new Map(tasks.map((task, i) => [task.id, { made: JSON.stringify({ ...task, step: "" }), card: drawn[i]! }]));

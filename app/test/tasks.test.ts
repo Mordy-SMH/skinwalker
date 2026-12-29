@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { DEFAULTS, readSettings, safe, Tasks, type Asked, type Job, type Report, type TasksOptions } from "../src/core/tasks.ts";
+import { DEFAULTS, readSettings, safe, Tasks, type Asked, type Job, type Report, type TasksOptions, type Verdict } from "../src/core/tasks.ts";
 
 const folders: string[] = [];
 afterEach(() => folders.splice(0).forEach((folder) => rmSync(folder, { recursive: true })));
@@ -89,7 +89,7 @@ test("the user's switches hold", async () => {
   const noGpu = setUp({ gpu: false });
   expect((await noGpu.start("train", { gpu: true })).ok).toBe(false);
   expect([...off.jobs, ...noGpu.jobs]).toEqual([]);
-  expect(off.tasks.tools.map(({ name }) => name)).toEqual(["start_task", "list_tasks", "answer_agent", "stop_task", "read_task_file"]);
+  expect(off.tasks.tools.map(({ name }) => name)).toEqual(["start_task", "list_tasks", "answer_agent", "tell_agent", "stop_task", "read_task_file"]);
 });
 
 test("an agent's words can't pass for the app's", async () => {
@@ -129,20 +129,20 @@ test("settings are kept within bounds", () => {
 const settled = () => new Promise((resolve) => setTimeout(resolve));
 
 test("a question the character can answer doesn't bother the user", async () => {
-  const consult = vi.fn(async (_: Asked): Promise<string | null> => "Python.");
+  const consult = vi.fn(async (_: Asked): Promise<Verdict> => ({ says: "Read the brief.", answer: "Python." }));
   const { tasks, start, jobs } = setUp({}, { consult, request: () => "make me a game" });
   await start();
   jobs[0]!.tell({ type: "question", id: "q", text: "Which language?" });
   await settled();
   expect(consult).toHaveBeenCalledWith({ request: "make me a game", brief: "Make a game.", earlier: [], question: "Which language?" });
-  expect(jobs[0]!.answer).toHaveBeenCalledExactlyOnceWith("q", "Python.");
+  expect(jobs[0]!.answer).toHaveBeenCalledExactlyOnceWith("q", "Read the brief.\n\nIn short: Python.");
   expect(tasks.untold).toBe(false);
   expect(tasks.news()[0]).toContain("You told it: Python.");
-  expect(tasks.show()[0]!.questions).toEqual([{ id: "q", text: "Which language?", by: "character", answer: "Python." }]);
+  expect(tasks.show()[0]!.questions).toEqual([{ id: "q", text: "Which language?", by: "character", says: "Read the brief.", answer: "Python." }]);
 });
 
 test("a question the character can't answer goes to the user, and the answer back", async () => {
-  for (const consult of [async () => null, async () => Promise.reject(new Error("No model."))]) {
+  for (const consult of [async () => ({ says: "Wait.", answer: null }), async () => Promise.reject(new Error("No model."))]) {
     const { tasks, start, jobs } = setUp({}, { consult });
     await start();
     const { id } = tasks.show()[0]!;
@@ -160,11 +160,11 @@ test("a question the character can't answer goes to the user, and the answer bac
 
 test("the character can't answer for the user before the user spoke", () => {
   const { tasks } = setUp();
-  expect(tasks.tools.filter(({ unasked }) => unasked).map(({ name }) => name)).toEqual(["list_tasks", "read_task_file"]);
+  expect(tasks.tools.filter(({ unasked }) => unasked).map(({ name }) => name)).toEqual(["list_tasks", "tell_agent", "read_task_file"]);
 });
 
 test("the user can answer in the app", async () => {
-  const { tasks, start, jobs } = setUp({ questions: "user" }, { consult: async () => "Mine." });
+  const { tasks, start, jobs } = setUp({ questions: "user" }, { consult: async () => ({ says: "", answer: "Mine." }) });
   await start();
   const { id } = tasks.show()[0]!;
   jobs[0]!.tell({ type: "question", id: "q", text: "Which colour?" });
@@ -228,4 +228,22 @@ test("a follow-up gets the earlier work, and leaves it as it was", async () => {
   await start("again", { brief: "Even faster.", after: tasks.show()[0]!.id });
   expect(jobs[3]!.job.brief).toContain("Make a game.");
   expect(jobs[3]!.job.files[0]!.data.toString()).toBe("v2");
+});
+
+test("the character talks to the agent as themselves", async () => {
+  const { tasks, start, jobs } = setUp({}, { consult: async () => ({ says: "Ugh, wait.", answer: null }) });
+  await start("game", { says: "Don't mess this up." });
+  const { id } = tasks.show()[0]!;
+  expect(jobs[0]!.job.brief).toContain("Make a game.");
+  expect(jobs[0]!.job.brief).toContain("Don't mess this up.");
+  jobs[0]!.tell({ type: "question", id: "q", text: "Which colour?" });
+  await settled();
+  expect(tasks.show()[0]!.questions[0]).toMatchObject({ by: "user", hold: "Ugh, wait." });
+  expect((await tasks.call("tell_agent", { id, says: "Hurry." })).ok).toBe(false);
+  await tasks.call("answer_agent", { id, answer: "Blue", says: "Blue. Obviously." });
+  expect(jobs[0]!.answer).toHaveBeenCalledExactlyOnceWith("q", "Blue. Obviously.\n\nIn short: Blue");
+  jobs[0]!.tell({ type: "end", ok: true, text: "Done." });
+  expect((await tasks.call("tell_agent", { id, says: "Took you long enough." })).ok).toBe(true);
+  expect((await tasks.call("tell_agent", { id, says: "And another thing." })).ok).toBe(false);
+  expect(tasks.show()[0]).toMatchObject({ opening: "Don't mess this up.", verdict: "Took you long enough." });
 });
