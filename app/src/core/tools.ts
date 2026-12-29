@@ -4,6 +4,8 @@ export interface Tool {
   description: string;
   /** JSON Schema for the arguments. */
   parameters: Record<string, unknown>;
+  /** Whether it may be used when the character speaks up by itself. The rest need a message from the user first. */
+  unasked?: boolean;
 }
 
 export interface ToolResult {
@@ -14,7 +16,8 @@ export interface ToolResult {
 
 /**
  * A set of tools and the code that carries them out: the memory, the command
- * whitelist and the folder list. Anything that reaches the PC must go through the last two.
+ * whitelist, the folder list and the tasks for agents. Anything that reaches the PC must go
+ * through the whitelist or the folder list.
  */
 export interface Toolbox {
   readonly tools: Tool[];

@@ -1,0 +1,1 @@
+{ "mcpServers": { "computer": { "command": "node", "args": ["/opt/agent/bridge.mjs"] } } }

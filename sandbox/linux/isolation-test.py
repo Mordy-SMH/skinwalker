@@ -54,6 +54,7 @@ if where == "sub-agent":
         outside = int(f.read().split()[1])
     report(outside != 0, "administrator in the container is an ordinary user outside it" if outside else "administrator in the container is ALSO administrator outside it")
     report(not os.path.exists("/var/run/docker.sock"), "Docker's controls are not in the container")
+    report(not os.path.exists("/login"), "the Claude sign-in is not in the container")
     try:
         socket.socket(getattr(socket, "AF_VSOCK", 40), socket.SOCK_STREAM).close()
         report(False, "the direct channel from WSL to Windows is OPEN")

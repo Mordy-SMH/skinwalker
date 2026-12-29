@@ -24,6 +24,8 @@ export class Assistant {
   /** The reply on its way, if any. It settles without an error. */
   private replying: Promise<void> | null = null;
   private leaving = false;
+  /** Whether the reply on its way answers the user, rather than news from the app. */
+  private asked = true;
   private readonly toolboxes: Toolbox[];
   private readonly owners = new Map<string, Toolbox>();
   private readonly tools: Tool[];
@@ -47,7 +49,17 @@ export class Assistant {
 
   /** Say something to the character. Their reply arrives through `show`, piece by piece. */
   say(text: string, show: (piece: Piece) => void): Promise<void> {
+    return this.start(text, show);
+  }
+
+  /** Have the character speak up about news, without a message from the user. */
+  tellNews(show: (piece: Piece) => void): Promise<void> {
+    return this.start(null, show);
+  }
+
+  private start(text: string | null, show: (piece: Piece) => void): Promise<void> {
     if (this.replying || this.leaving) return Promise.reject(new Error("The last reply isn't finished yet."));
+    this.asked = text !== null;
     const work = this.answer(this.chats.open, text, show);
     const over = () => void (this.replying = null);
     this.replying = work.then(over, over);
@@ -69,11 +81,11 @@ export class Assistant {
     }
   }
 
-  private async answer(chat: Chat, text: string, show: (piece: Piece) => void): Promise<void> {
+  private async answer(chat: Chat, text: string | null, show: (piece: Piece) => void): Promise<void> {
     let reply = "";
     try {
       if (this.used > FULL) await this.begin(chat);
-      chat.add({ from: "user", text });
+      if (text !== null) chat.add({ from: "user", text });
       // The user went to another chat before the brain was ready.
       if (this.leaving) return;
       const { moods, gestures } = this.character;
@@ -82,7 +94,9 @@ export class Assistant {
         show(piece);
       });
       const news = this.toolboxes.flatMap((box) => box.news?.() ?? []).map((one) => `<app>${one}</app>\n`);
-      await this.brain.reply(`<now>${this.now().toString()}</now>\n${news.join("")}${text}`, (chunk) => cues.push(chunk));
+      if (text === null && !news.length) return;
+      const message = text ?? "<app>The user hasn't said anything. Tell them this news in your own words.</app>";
+      await this.brain.reply(`<now>${this.now().toString()}</now>\n${news.join("")}${message}`, (chunk) => cues.push(chunk));
       cues.end();
     } catch (error) {
       // The brain may have lost its place, so the next message starts from what is on file.
@@ -90,7 +104,7 @@ export class Assistant {
       throw error;
     } finally {
       if (reply.trim()) chat.add({ from: "character", text: reply.trim() });
-      this.used += text.length + reply.length;
+      this.used += (text?.length ?? 0) + reply.length;
     }
   }
 
@@ -117,6 +131,8 @@ export class Assistant {
   private async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     const box = this.owners.get(name);
     if (!box) return { ok: false, text: `There is no tool called ${name}.` };
+    if (!this.asked && !box.tools.find((tool) => tool.name === name)?.unasked)
+      return { ok: false, text: "You can only do that after the user says something. Tell them the news first." };
     const result = await box.call(name, args);
     this.used += result.text.length;
     return result;

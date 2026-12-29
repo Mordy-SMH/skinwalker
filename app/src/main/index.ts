@@ -2,18 +2,21 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, shell, type MediaAccessPermissionRequest } from "electron";
-import type { Access, Models, Shown, ShownCharacter, State } from "../bridge.ts";
+import type { Access, Agents, Models, Shown, ShownCharacter, State } from "../bridge.ts";
 import { Assistant } from "../core/assistant.ts";
 import { Chats } from "../core/chats.ts";
 import { Folders } from "../core/folders.ts";
 import { Memory } from "../core/memory.ts";
+import type { Piece } from "../core/cues.ts";
 import { Narrator, type Part } from "../core/narrator.ts";
 import { save } from "../core/save.ts";
 import type { Spot } from "../core/spot.ts";
+import { readSettings as readAgentSettings, Tasks, type AgentSettings } from "../core/tasks.ts";
 import { Whitelist } from "../core/whitelist.ts";
 import { carryOut } from "./actions.ts";
+import { CHATGPT, CLAUDE, sandbox, saveFromOutside, signInToClaude, type Provider } from "./agents.ts";
 import { listCharacters, readCharacter, type Pack } from "./characters.ts";
-import { CodexBrain } from "./codex.ts";
+import { CodexBrain, type CodexOptions } from "./codex.ts";
 import { Desktop } from "./desktop.ts";
 import { Ears } from "./ears.ts";
 import { SPEECH_MODEL } from "./speech-model.ts";
@@ -28,6 +31,7 @@ interface Settings {
   desktop?: Spot;
   /** False once the user has turned it off. */
   voice?: boolean;
+  agents?: Partial<AgentSettings>;
 }
 
 const PAGE = "app://skinwalker";
@@ -113,17 +117,35 @@ async function start(): Promise<void> {
   });
   for (const { problem } of [folders, whitelist]) if (problem) problems.push(problem);
 
-  const brain = new CodexBrain({
+  const codex: CodexOptions = {
     folder: join(data, "codex"),
     openBrowser: (url) => void shell.openExternal(url),
     config: process.env.SKINWALKER_CODEX_CONFIG,
     provider: process.env.SKINWALKER_CODEX_PROVIDER,
-  });
+  };
+  const brain = new CodexBrain(codex);
   app.on("will-quit", () => void brain.close());
+
+  const scripts = join(app.getAppPath(), "../sandbox");
+  let agentSettings = readAgentSettings(settings.agents);
+  /** What ChatGPT's plan offers, once Codex has said so. */
+  let chatgpt: Provider = { ...CHATGPT, models: [] };
+  const agents = (): Agents => ({ tasks: tasks.show(), untold: tasks.untold, settings: agentSettings, providers: [CLAUDE, chatgpt] });
+  const tasks: Tasks = new Tasks({
+    folder: join(data, "tasks"),
+    settings: () => agentSettings,
+    run: sandbox({ scripts, codex, command: process.env.SKINWALKER_AGENT_COMMAND?.split(" ") }),
+    record,
+    changed: () => window.webContents.send("agents", agents()),
+    write: saveFromOutside,
+  });
+  if (tasks.problem) problems.push(tasks.problem);
+  app.on("will-quit", () => tasks.close());
+
   const kept = join(data, "memory", chosen ?? "nobody");
   const memory = new Memory(kept);
   const chats: Chats = new Chats(kept, () => window.webContents.send("chats", chats.list()));
-  const assistant = character && new Assistant(brain, memory, chats, character, [whitelist, folders]);
+  const assistant = character && new Assistant(brain, memory, chats, character, [whitelist, folders, tasks]);
 
   const voice = new Voice({
     folder: join(app.getAppPath(), "../voice"),
@@ -193,6 +215,7 @@ async function start(): Promise<void> {
       problems: found,
       signedIn,
       access: access(),
+      agents: agents(),
       voice: voice.status,
       microphone: ears.status,
       chats: chats.list(),
@@ -200,15 +223,20 @@ async function start(): Promise<void> {
     };
   });
   handle("signIn", () => problemWith(brain.signIn()));
-  handle("say", (text) => {
-    if (!assistant || typeof text !== "string" || !text.trim()) return "There is nobody to talk to.";
+  /** Have the character say something, with their voice if it is on. */
+  const answer = (start: (show: (piece: Piece) => void) => Promise<void>) => {
     // The last reply can still be heard.
     hush();
     desktop?.send("waiting", true);
     const telling = (narrator = voice.status.state === "on" ? new Narrator((words) => voice.speak(words), show) : null);
-    const reply = assistant.say(text.trim(), (piece) => (telling ? telling.add(piece) : show(piece)));
+    const reply = start((piece) => (telling ? telling.add(piece) : show(piece)));
     return problemWith(reply.finally(() => telling?.end()).finally(() => desktop?.send("waiting", false)));
+  };
+  handle("say", (text) => {
+    if (!assistant || typeof text !== "string" || !text.trim()) return "There is nobody to talk to.";
+    return answer((show) => assistant.say(text.trim(), show));
   });
+  handle("tellNews", () => (assistant && tasks.untold ? answer((show) => assistant.tellNews(show)) : null));
   /** Change the chats, and say what to show if that opened another one. */
   const changeChats = async (work: () => void | Promise<void>): Promise<Shown> => {
     const before = chats.open;
@@ -250,6 +278,29 @@ async function start(): Promise<void> {
     return attempt(() => folders.setWrite(path, write === true));
   });
   handle("removeFolder", (path) => attempt(() => folders.remove(String(path))));
+  // Only the buttons on the Agents screen send these.
+  handle("agents", async () => {
+    const models = await brain.models().catch(() => []);
+    chatgpt = { ...CHATGPT, models: models.map(({ id, name, efforts }) => ({ id, name, efforts })) };
+    return agents();
+  });
+  handle("useAgents", (choice) => {
+    agentSettings = settings.agents = readAgentSettings(choice);
+    save(settingsFile, settings);
+    // The character is told what agents can do when a conversation begins.
+    assistant?.refresh();
+    tasks.next();
+    return agents();
+  });
+  handle("signInAgents", () => attempt(() => signInToClaude(scripts)));
+  handle("stopTask", (id) => attempt(() => tasks.stop(String(id))));
+  handle("removeTask", (id) => attempt(() => tasks.remove(String(id))));
+  handle("showTaskFiles", (id) =>
+    attempt(async () => {
+      const problem = await shell.openPath(tasks.folderOf(String(id)));
+      if (problem) throw new Error(problem);
+    }),
+  );
   /** Pick what the user chose if it is still offered, and the plan's default otherwise. */
   const models = async (): Promise<Models | null> => {
     const list = await brain.models().catch(() => []);

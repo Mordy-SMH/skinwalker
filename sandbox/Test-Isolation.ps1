@@ -43,7 +43,7 @@ try {
     $aim = (@("port=$ProbePort") + @($net.PC | ForEach-Object { "pc=$_" }) + @($net.Router | ForEach-Object { "router=$_" })) -join ' '
     $python = "<<'PY'`n" + (Read-LinuxFile 'isolation-test.py') + "`nPY`n"
     $gate = '$(ip -4 route show default | awk ''{print "pc=" $3; exit}'')'
-    Read-Checks (Invoke-Linux "agent-run $TestImage python3 - sub-agent $aim $gate $python" 15) 'The sub-agent''s test'
+    Read-Checks (Invoke-Linux "agent-run ellen-hands python3 - sub-agent $aim $gate $python" 15) 'The sub-agent''s test'
     Read-Checks (Invoke-Linux "$awake`npython3 - 'after a break-out' $aim $gate $python" 15) 'The network test after a break-out'
 } finally { $listener.Stop() }
 Read-Checks (Invoke-Linux ("$awake`nset -- $($encoded -join ' ')`n" + (Read-LinuxFile 'breakout-test.sh')) 5) 'The file test after a break-out'

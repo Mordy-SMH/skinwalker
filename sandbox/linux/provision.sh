@@ -40,4 +40,8 @@ docker network inspect agents >/dev/null 2>&1 ||
     docker network create --driver bridge --subnet 10.88.0.0/24 \
         -o com.docker.network.bridge.name=br-agents -o com.docker.network.bridge.enable_icc=false agents
 docker pull -q python:3.13-slim
+
+echo '== The agent'
+bash /etc/ellen/agent/build.sh
+docker image prune --force >/dev/null
 echo PROVISIONED

@@ -1,8 +1,9 @@
 import { CharacterView } from "../../../character-renderer/src";
 import type { Bridge, Shown } from "../bridge.ts";
-import { requestMoment } from "../core/animations.ts";
+import { requestMoment, taskMoment } from "../core/animations.ts";
 import type { Message } from "../core/brain.ts";
 import { showAccess } from "./access.ts";
+import { showAgents } from "./agents.ts";
 import { showChats } from "./chats.ts";
 import { showLimits } from "./limits.ts";
 import { loaded, progress, voiceProgress } from "./loading.ts";
@@ -148,15 +149,28 @@ form.onsubmit = (event) => {
 };
 
 /** Send a message and see the reply through. */
-async function say(text: string): Promise<void> {
+function say(text: string): Promise<void> {
   speech.finish();
   line?.markdown.done();
   bubble("user", text);
+  body?.moment("message_sent");
+  return listen(skinwalker.say(text));
+}
+
+/** Whether an agent finished something that the character hasn't told about. */
+let untold = false;
+// Wait for a quiet moment, rather than talk over someone.
+setInterval(() => {
+  const quiet = !waiting && !speech.talking && !speech.audible && reply === "none" && !input.value.trim() && !microphone?.hearing;
+  if (!untold || !quiet || form.hidden) return;
+  untold = false;
+  void listen(skinwalker.tellNews());
+}, 1000);
+
+async function listen(answer: Promise<string | null>): Promise<void> {
   line = replyBubble();
   waiting = true;
   reply = "coming";
-  body?.moment("message_sent");
-  const answer = skinwalker.say(text);
   saying = answer;
   const problem = await answer;
   waiting = false;
@@ -223,6 +237,14 @@ let access = state.access;
 skinwalker.onAccess((changed) => {
   const moment = requestMoment(access, changed);
   access = changed;
+  if (moment) body?.moment(moment);
+});
+showAgents(state.agents, state.character?.name ?? "The assistant");
+let { tasks } = state.agents;
+({ untold } = state.agents);
+skinwalker.onAgents((agents) => {
+  const moment = taskMoment(tasks, agents.tasks);
+  ({ tasks, untold } = agents);
   if (moment) body?.moment(moment);
 });
 showHistory(state.history);

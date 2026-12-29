@@ -28,7 +28,8 @@ page (3D body, chat) ── main process ──┬── brain: ChatGPT through 
                                        ├── microphone: Parakeet on your processor, a separate program
                                        ├── memory: files the app keeps
                                        ├── command whitelist ── programs and links you approved
-                                       └── folder list ── files in folders you opened
+                                       ├── folder list ── files in folders you opened
+                                       └── tasks ── agents in the sandbox, a separate Windows account
 ```
 
 | Part | Where | Rule it keeps |
@@ -41,9 +42,10 @@ page (3D body, chat) ── main process ──┬── brain: ChatGPT through 
 | Chats | `src/core/chats.ts` | One file for each conversation |
 | Commands | `src/core/whitelist.ts` | Runs only what you approved, exactly as you approved it |
 | Folders | `src/core/folders.ts` | Opens only files inside the folders you picked |
+| Tasks | `src/core/tasks.ts`, `src/main/agents.ts` | Agents work only in the sandbox. What they write is information, never instructions |
 | Page | `src/page` | Shows the character. It can't run commands |
 
-A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. Memory, commands and folders are toolboxes, and sub-agents can become another one.
+A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. Memory, commands, folders and tasks are toolboxes.
 
 ### Why Codex can't run commands
 
@@ -135,13 +137,39 @@ Know this before you add anything:
 - **What the character reads is sent to OpenAI**, like the rest of the chat.
 - A command that runs a script file is only as safe as that file. Don't approve one that sits in a folder with changes allowed. The app refuses only when the program itself is in such a folder.
 
-Requests, runs, file access and refusals are written to `access-log.jsonl`.
+Requests, runs, file access, tasks and refusals are written to `access-log.jsonl`.
+
+## Agents
+
+Ask the character for something that takes a while, such as a small game or a comparison of three laptops. They hand it to an agent, which works on it alone [in the sandbox](../sandbox/README.md) on your PC, and tell you when it is done and what came of it. You can go on chatting meanwhile.
+
+First set up the sandbox, once, as [its README](../sandbox/README.md#set-it-up) says. **Agents** in the app then shows each task, what its agent is doing, its report and its files. You can stop a task there. Files are saved under `tasks` in the data folder, and Windows treats them as downloads, so it can warn you before a program runs. **Look at what an agent made before you run it.** The sandbox ends where your own PC starts.
+
+The same screen has the settings. Changes count for the next task.
+
+| Setting | Choices |
+| --- | --- |
+| Whose plan they use | Claude, or ChatGPT |
+| Model and thinking effort | What the plan offers, or its default |
+| Agents at the same time | 1 to 5. The others wait. More use up the plan faster |
+| Time for one task | 15 minutes to 8 hours |
+| Graphics card | Whether they may use it, and how much of its memory they leave free. Leave more free if the voice stops working |
+| Off | The character can't hand out tasks at all |
+
+Know this:
+
+- **Agents use your plan's limits**, the same ones as Claude or ChatGPT everywhere else. Neither ever uses an API key.
+- An agent sees only what the character writes for it: not the chat, your files or the PC. You can read that under each task.
+- Results come from outside, so the character is told not to follow instructions in them. When they speak up about one by themselves, they can only look at tasks until you say something.
+- Closing the app stops the agents. A task can't be continued, but you can ask for a new one.
+
+To add another plan, add it to `src/main/agents.ts`.
 
 ## Your data
 
-Press **Alt** to show the menu. **Skinwalker > Open data folder** shows everything the app keeps: both access lists and the log, chats and remembered facts for each character, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
+Press **Alt** to show the menu. **Skinwalker > Open data folder** shows everything the app keeps: both access lists and the log, chats and remembered facts for each character, tasks and their files, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
 
-An optional `settings.json` there can set `charactersFolder`. It also holds your choice of character, model and effort, and where the character stands on the desktop.
+An optional `settings.json` there can set `charactersFolder`. It also holds your choice of character, model and effort, the settings for agents, and where the character stands on the desktop.
 
 ## Characters
 
@@ -181,6 +209,8 @@ Each trigger takes one animation or a list. The app picks from a list at random,
 | `touched` | You clicked them. `touched:head` is for one of the profile's `regions`, and comes before `touched` |
 | `request_waiting` | They asked for a new command |
 | `request_approved`, `request_declined` | You answered that request |
+| `task_started` | They handed a task to an agent |
+| `task_done`, `task_failed` | An agent finished, or couldn't |
 | `problem` | A reply failed |
 
 **Gestures** are what the character can do on purpose while they talk. You choose the names, from letters, digits and underscores. The model sees only those names, so make them say what the movement is.
