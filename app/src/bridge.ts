@@ -5,7 +5,9 @@ import type { Folder } from "./core/folders.ts";
 import type { Heard } from "./core/listener.ts";
 import type { Part } from "./core/narrator.ts";
 import type { Point } from "./core/spot.ts";
+import type { AgentSettings, Task } from "./core/tasks.ts";
 import type { Lists } from "./core/whitelist.ts";
+import type { Provider } from "./main/agents.ts";
 import type { EarsStatus } from "./main/ears.ts";
 import type { VoiceStatus } from "./main/voice.ts";
 
@@ -23,11 +25,22 @@ export interface State {
   problems: string[];
   signedIn: boolean;
   access: Access;
+  agents: Agents;
   voice: VoiceStatus;
   microphone: EarsStatus;
   chats: ChatList;
   /** What was said in the open chat. */
   history: Message[];
+}
+
+/** What the character's agents do, and how they are set up. */
+export interface Agents {
+  /** The latest first. */
+  tasks: Task[];
+  /** Whether there is a result the character hasn't told the user about. */
+  untold: boolean;
+  settings: AgentSettings;
+  providers: Provider[];
 }
 
 /** What a change to the chats led to. */
@@ -56,6 +69,8 @@ export interface Bridge {
   /** These two resolve to an error message, or null if all went well. */
   signIn(): Promise<string | null>;
   say(text: string): Promise<string | null>;
+  /** Let the character tell about results that came in. Resolves like `say`. */
+  tellNews(): Promise<string | null>;
   /** Cut a reply short, and the voice too. */
   stop(): Promise<void>;
   /** These three can open another chat, which cuts a reply short. */
@@ -81,11 +96,23 @@ export interface Bridge {
   addFolder(): Promise<string | null>;
   setFolderWrite(path: string, write: boolean): Promise<string | null>;
   removeFolder(path: string): Promise<string | null>;
+  agents(): Promise<Agents>;
+  /** Used for every task that starts from now on. */
+  useAgents(settings: AgentSettings): Promise<Agents>;
+  // These four resolve to an error message or null.
+  /** Opens a window outside the app, where Claude Code signs in by itself. */
+  signInAgents(): Promise<string | null>;
+  stopTask(id: string): Promise<string | null>;
+  /** Also deletes its files. */
+  removeTask(id: string): Promise<string | null>;
+  /** Opens the folder. */
+  showTaskFiles(id: string): Promise<string | null>;
   onVoice(listener: (voice: VoiceStatus) => void): void;
   onMicrophone(listener: (microphone: EarsStatus) => void): void;
   onHeard(listener: (heard: Heard) => void): void;
   onChats(listener: (chats: ChatList) => void): void;
   onAccess(listener: (access: Access) => void): void;
+  onAgents(listener: (agents: Agents) => void): void;
   onPart(listener: (part: Part) => void): void;
   /** Say what is left at once, without a sound. */
   onHush(listener: () => void): void;

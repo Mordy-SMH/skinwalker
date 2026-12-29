@@ -556,7 +556,8 @@ button:disabled {
   font-size: 13px;
 }
 
-#waiting {
+#waiting,
+#working {
   margin: 4px var(--edge);
   border-color: var(--accent);
   background: var(--raised);
@@ -574,7 +575,8 @@ textarea:focus-visible,
   border-color: var(--quiet);
 }
 
-#show-access {
+#show-access,
+#show-agents {
   position: absolute;
   top: 12px;
   right: 12px;
@@ -585,8 +587,30 @@ textarea:focus-visible,
   font-size: 13px;
 }
 
+#show-agents {
+  right: 104px;
+}
+
+#show-agents[aria-expanded="true"] {
+  right: 12px;
+}
+
+#show-access[aria-expanded="true"] ~ #show-agents,
+body:has(#show-agents[aria-expanded="true"]) #show-access {
+  display: none;
+}
+
+#working {
+  overflow: hidden;
+  border-color: transparent;
+  color: var(--quiet);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Covers everything while it is open. */
-#access {
+.screen {
   position: absolute;
   inset: 0;
   z-index: 1;
@@ -597,12 +621,12 @@ textarea:focus-visible,
   background: var(--back);
 }
 
-#access h2 {
+.screen h2 {
   margin: 16px 0 8px;
   font-size: 1rem;
 }
 
-#access article {
+.screen article {
   margin-bottom: 10px;
   padding: 14px;
   border-radius: 16px;
@@ -610,16 +634,16 @@ textarea:focus-visible,
   overflow-wrap: anywhere;
 }
 
-#access article p {
+.screen article p {
   margin: 4px 0;
 }
 
-#access .empty,
-#access .label {
+.screen .empty,
+.screen .label {
   color: var(--quiet);
 }
 
-#access pre {
+.screen pre {
   margin: 4px 0 10px;
   padding: 8px 10px;
   border-radius: 8px;
@@ -628,12 +652,58 @@ textarea:focus-visible,
   white-space: pre-wrap;
 }
 
-#access .warning {
+.screen .warning {
   color: #ffb86b;
 }
 
-#access .buttons {
+.screen .buttons {
   display: flex;
   gap: 8px;
   margin-top: 10px;
+}
+
+.screen summary {
+  color: var(--quiet);
+  cursor: pointer;
+}
+
+.screen .step {
+  overflow: hidden;
+  color: var(--quiet);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screen .report {
+  max-height: 320px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+#agent-settings label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 38px;
+}
+
+#agent-settings label > span {
+  flex: 1;
+}
+
+#agent-settings select {
+  flex: 0 1 220px;
+  background: var(--raised);
+  color: var(--text);
+}
+
+#agent-settings input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.screen p.label {
+  margin: 4px 0 8px;
+  font-size: 13px;
 }

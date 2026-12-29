@@ -3,6 +3,7 @@ $ErrorActionPreference = 'Stop'
 $Account    = 'EllenSandbox'                                  # the limited Windows account the sandbox runs under
 $Distro     = 'ellen-sandbox'                                 # the Linux system inside it
 $TestImage  = 'python:3.13-slim'
+$WslExe     = Join-Path $env:SystemRoot 'System32\wsl.exe'
 $ProbePort  = 48123
 $SandboxDir = Join-Path $env:ProgramData 'EllenSandbox'       # Linux disk and downloads
 $SecretFile = Join-Path $env:LOCALAPPDATA 'EllenSandbox\account.txt'   # the account's password, readable only by you
@@ -23,8 +24,8 @@ function Assert-Admin {
 function To-Base64($text) { return [Convert]::ToBase64String($Utf8.GetBytes($text)) }
 function Read-LinuxFile($name) { return [IO.File]::ReadAllText((Join-Path $LinuxDir $name)).Replace("`r`n", "`n") }
 
-# Runs a Windows program as the sandbox account, feeds it $inputText, and returns its exit code and output.
-function Invoke-AsAccount($program, $arguments, $inputText, $minutes = 5) {
+# How to start a Windows program as the sandbox account, with its input and output connected to this script.
+function New-AccountStart($program, $arguments) {
     if (-not (Test-Path $SecretFile)) { throw 'The sandbox account is not set up for this Windows user. Run Setup-Sandbox.ps1 first.' }
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = $program
@@ -41,6 +42,12 @@ function Invoke-AsAccount($program, $arguments, $inputText, $minutes = 5) {
     $start.RedirectStandardError = $true
     $start.StandardOutputEncoding = $Utf8
     $start.StandardErrorEncoding = $Utf8
+    return $start
+}
+
+# Runs a Windows program as the sandbox account, feeds it $inputText, and returns its exit code and output.
+function Invoke-AsAccount($program, $arguments, $inputText, $minutes = 5) {
+    $start = New-AccountStart $program $arguments
     $p = [Diagnostics.Process]::Start($start)
     $out = $p.StandardOutput.ReadToEndAsync()
     $err = $p.StandardError.ReadToEndAsync()
@@ -55,11 +62,11 @@ function Invoke-AsAccount($program, $arguments, $inputText, $minutes = 5) {
     return @{ Code = $p.ExitCode; Text = $text }
 }
 
-function Invoke-Wsl($arguments, $minutes = 5) { return Invoke-AsAccount (Join-Path $env:SystemRoot 'System32\wsl.exe') $arguments '' $minutes }
+function Invoke-Wsl($arguments, $minutes = 5) { return Invoke-AsAccount $WslExe $arguments '' $minutes }
 
 # Runs a bash script as root inside the sandbox's Linux.
 function Invoke-Linux($script, $minutes = 5) {
-    return Invoke-AsAccount (Join-Path $env:SystemRoot 'System32\wsl.exe') "-d $Distro -u root --cd / --exec bash -s" $script $minutes
+    return Invoke-AsAccount $WslExe "-d $Distro -u root --cd / --exec bash -s" $script $minutes
 }
 
 # Bash that writes one of the files in the linux folder into the sandbox.

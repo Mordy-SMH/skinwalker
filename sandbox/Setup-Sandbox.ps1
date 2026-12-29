@@ -6,9 +6,8 @@ Assert-Admin
 
 # Check the PC before changing anything.
 if ([Environment]::OSVersion.Version.Build -lt 22621) { throw 'This needs Windows 11, version 22H2 or newer.' }
-$wslExe = Join-Path $env:SystemRoot 'System32\wsl.exe'
 $ErrorActionPreference = 'Continue'
-$wslVersion = if (Test-Path $wslExe) { ((& $wslExe --version 2>&1 | ForEach-Object { "$_" }) -join "`n").Replace("`0", '') }
+$wslVersion = if (Test-Path $WslExe) { ((& $WslExe --version 2>&1 | ForEach-Object { "$_" }) -join "`n").Replace("`0", '') }
 $wslCode = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 if (-not $wslVersion -or $wslCode -ne 0) {
@@ -112,22 +111,29 @@ foreach ($p in $places) {
     if ($LASTEXITCODE -eq 0) { Good "shut out of $p" } else { Bad "could not fully shut the account out of $p. The test below shows whether it can still get in" }
 }
 
-Say 'Installing Docker and the firewall. Allow 5 to 20 minutes...'
+Say 'Installing Docker, the firewall and the agent. Allow 10 to 30 minutes...'
 $home4 = Get-HomeNetwork
 $extra = (@($home4.PC) + @($home4.Router) | Where-Object { $_ } | Select-Object -Unique | ForEach-Object { ", $_/32" }) -join ''
 $build = (Get-WriteCommand 'firewall.nft' '/etc/ellen/firewall.nft' 644 @{ '@@EXTRA_BLOCKED@@' = $extra }) +
     (Get-WriteCommand 'ellen-firewall.service' '/etc/systemd/system/ellen-firewall.service' 644) +
     (Get-WriteCommand 'docker-needs-firewall.conf' '/etc/systemd/system/docker.service.d/firewall.conf' 644) +
     (Get-WriteCommand 'daemon.json' '/etc/docker/daemon.json' 644) +
-    (Get-WriteCommand 'agent-run' '/usr/local/bin/agent-run' 755) +
+    ((@('agent-run', 'agent-task', 'agent-login') | ForEach-Object { Get-WriteCommand $_ "/usr/local/bin/$_" 755 }) -join '') +
+    ((Get-ChildItem (Join-Path $LinuxDir 'agent') -File | ForEach-Object { Get-WriteCommand "agent/$($_.Name)" "/etc/ellen/agent/$($_.Name)" 644 }) -join '') +
     (Get-WriteCommand 'provision.sh' '/usr/local/sbin/ellen-provision' 755) +
     "/usr/local/sbin/ellen-provision </dev/null 2>&1"
-$r = Invoke-Linux $build 45
+$r = Invoke-Linux $build 60
 $log = Join-Path $SandboxDir 'setup.log'
 [IO.File]::WriteAllText($log, $r.Text)
 if ($r.Code -ne 0 -or $r.Text -notmatch '(?m)^PROVISIONED') { throw "Some software did not install. The last lines were:`n$((($r.Text -split "`n") | Select-Object -Last 15) -join "`n")`nThe full log is $log" }
-Good 'Docker and the firewall are installed'
+Good 'Docker, the firewall and the agent are installed'
 
 if (-not (Test-Gpu 'A sub-agent''s container' "agent-run --gpu $TestImage python3 -")) { throw 'Docker works, but containers cannot use the graphics card.' }
 & (Join-Path $PSScriptRoot 'Test-Isolation.ps1')
-exit $LASTEXITCODE
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+$r = Invoke-Linux '/usr/local/bin/agent-login status'
+if ($r.Text -match '"loggedIn":\s*true') { Good 'the agent is signed in to Claude'; exit 0 }
+Say "`nLast step: sign the agent in to your Claude plan. A new window opens with a link and tells you what to do."
+& (Join-Path $PSScriptRoot 'Sign-In-Claude.ps1')
+exit 0

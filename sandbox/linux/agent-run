@@ -1,22 +1,31 @@
 #!/bin/bash
 # Starts one sub-agent in a container that is thrown away afterwards.
-#   agent-run [--gpu] IMAGE COMMAND...
+#   agent-run [--gpu [--reserve MIB]] [--name NAME] [--share VOLUME] IMAGE COMMAND...
+# --share puts a Docker volume at /run/agent, which is how agent-task talks to it.
 # Inside, the command is root and can install and run anything. Outside, that root is an ordinary, powerless user.
 set -euo pipefail
-reserve_mib=2048   # graphics memory kept free for Ellen's 3D body and Windows
-gpu=
-if [ "${1:-}" = --gpu ]; then gpu=1; shift; fi
-[ $# -ge 1 ] || { echo 'usage: agent-run [--gpu] IMAGE COMMAND...' >&2; exit 2; }
+reserve_mib=2048   # graphics memory kept free for Ellen's 3D body and Windows, unless --reserve says otherwise
+gpu= share=()
+name="agent-$(tr -d - < /proc/sys/kernel/random/uuid | cut -c1-12)"
+while :; do
+    case "${1:-}" in
+        --gpu) gpu=1; shift ;;
+        --reserve) reserve_mib=$2; shift 2 ;;
+        --name) name=$2; shift 2 ;;
+        --share) share=(--volume "$2:/run/agent"); shift 2 ;;
+        *) break ;;
+    esac
+done
+[ $# -ge 1 ] || { echo 'usage: agent-run [--gpu [--reserve MIB]] [--name NAME] [--share VOLUME] IMAGE COMMAND...' >&2; exit 2; }
 
 # Docker may still be starting if the sandbox has only just woken up.
 for _ in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
 
-name="agent-$(tr -d - < /proc/sys/kernel/random/uuid | cut -c1-12)"
 mem_mb=$(( $(awk '/^MemTotal/ {print $2}' /proc/meminfo) / 2048 ))
 cpus=$(( ($(nproc) + 1) / 2 ))
 options=(--rm --interactive --init --name "$name" --hostname agent --network agents
     --security-opt no-new-privileges --cap-drop NET_RAW --cap-drop MKNOD
-    --pids-limit 2048 --memory "${mem_mb}m" --memory-swap "${mem_mb}m" --cpus "$cpus")
+    --pids-limit 2048 --memory "${mem_mb}m" --memory-swap "${mem_mb}m" --cpus "$cpus" "${share[@]}")
 
 if [ -z "$gpu" ]; then exec docker run "${options[@]}" "$@"; fi
 

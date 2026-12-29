@@ -9,6 +9,8 @@ export interface CodexOptions {
   /** Where Codex keeps the ChatGPT sign-in. Separate from any Codex the user has already. */
   folder: string;
   openBrowser(url: string): void;
+  /** Said to the model once more, below the instructions. Codex insists on it. */
+  reminder?: string;
   /** Extra lines for config.toml, and a model provider defined there. The tests use these. */
   config?: string;
   provider?: string;
@@ -131,7 +133,7 @@ export class CodexBrain implements Brain {
     this.session = session;
     const started = await this.request("thread/start", {
       baseInstructions: session.instructions,
-      developerInstructions: "Stay in character.",
+      developerInstructions: this.options.reminder ?? "Stay in character.",
       isolatedDynamicTools: true,
       ephemeral: true,
       environments: [],

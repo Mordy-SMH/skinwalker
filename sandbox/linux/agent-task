@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""Has an agent do one task.
+
+Reads one line: a JSON object in base64 with id and brief, and if wanted gpu, model, effort, minutes and
+reserve (MiB of graphics memory to keep free). Prints a JSON object on each line:
+  {"type": "step", "text"}          what the agent is doing now
+  {"type": "file", "path", "data"}  a file it made, in base64
+  {"type": "end", "ok", "text"}     its report, or what went wrong. "problem" is set to "sign-in" if that is why.
+
+Claude does the thinking in here, unless the task says "brain": "app". Then the app has a model of its own and
+only borrows the computer. That adds one line out, and lines in, also in base64:
+  {"type": "ready", "tools", "prompt"}    the computer's tools, and how to work with them
+  {"call": id, "name", "args"}            use one. {"type": "answer", "call", "ok", "text"} comes back
+  {"done": true, "ok", "text"}            the task is over, with this report
+The task stops when standard input closes, so nothing goes on working once the app is gone.
+"""
+import base64
+import json
+import os
+import queue
+import re
+import signal
+import subprocess
+import sys
+import tarfile
+import threading
+import time
+
+MAX_FILES, MAX_FILE, MAX_ALL = 300, 20_000_000, 50_000_000
+LEFT_OUT = {"node_modules", ".git", "__pycache__", ".venv", "venv", ".cache", ".pytest_cache"}
+SIGNED_OUT = re.compile(r"not logged in|/login|login expired|login reached|invalid authentication|oauth token|401", re.I)
+
+stopped = threading.Event()
+# The program that runs the hands. It can still be waiting for the graphics card, with no container to stop yet.
+running = []
+# What the app asks for after the task itself.
+orders = queue.Queue()
+printing = threading.Lock()
+
+
+def tell(**message):
+    with printing:
+        print(json.dumps(message), flush=True)
+
+
+def end(ok, text, **more):
+    tell(type="end", ok=ok, text=text, **more)
+    sys.exit(0)
+
+
+def docker(*command, **options):
+    return subprocess.run(["docker", *command], stdin=subprocess.DEVNULL, capture_output=True, text=True, **options)
+
+
+def describe(block):
+    """One step in plain words, from the tool the agent is about to use."""
+    given, name = block.get("input") or {}, block["name"].rpartition("__")[2]
+    if name == "bash":
+        return "Running: " + str(given.get("command", ""))
+    if name in ("write_file", "edit_file"):
+        return "Writing " + str(given.get("path", ""))
+    if name == "read_file":
+        return "Reading " + str(given.get("path", ""))
+    if name == "WebSearch":
+        return "Searching the web: " + str(given.get("query", ""))
+    if name == "WebFetch":
+        return "Reading " + str(given.get("url", ""))
+    return name
+
+
+def hand_over(hands):
+    """Send the files in /work. Read straight from Docker's archive, so nothing in the container takes part and nothing is unpacked here."""
+    archive = subprocess.Popen(["docker", "cp", f"{hands}:/work", "-"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    count = size = missed = 0
+    with archive, tarfile.open(fileobj=archive.stdout, mode="r|") as files:
+        for entry in files:
+            parts = entry.name.split("/")[1:]
+            if not entry.isreg() or LEFT_OUT & set(parts[:-1]):
+                continue
+            if entry.size > MAX_FILE or size + entry.size > MAX_ALL or count >= MAX_FILES:
+                missed += 1
+                continue
+            count, size = count + 1, size + entry.size
+            tell(type="file", path="/".join(parts), data=base64.b64encode(files.extractfile(entry).read()).decode())
+    return missed
+
+
+def collect(hands, hands_name, said):
+    """Hand over the files, and say what the report should add."""
+    if hands.poll() is not None:
+        return "\n\n(Its computer had stopped, so there are no files.) " + " ".join(said[-2:])
+    tell(type="step", text="Handing over the files")
+    missed = hand_over(hands_name)
+    return f"\n\n({missed} files were too big or too many to hand over.)" if missed else ""
+
+
+def lend(head_name, hands, hands_name, said, share, minutes):
+    """Let the app's own model use the computer. The bridge that Claude would use passes everything on."""
+    bridge = subprocess.Popen(
+        ["docker", "run", "--rm", "--interactive", "--init", "--name", head_name, "--network", "none",
+         "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--pids-limit", "64", "--memory", "512m",
+         "--volume", f"{share}:/run/agent:ro", "ellen-head", "node", "/opt/agent/bridge.mjs"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+
+    def ask(number, method, **params):
+        bridge.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}) + "\n")
+        bridge.stdin.flush()
+
+    def answer():
+        for line in bridge.stdout:
+            message = json.loads(line)
+            tell(type="answer", call=message["id"], ok=not message["result"]["isError"], text=message["result"]["content"][0]["text"])
+
+    ask(0, "tools/list")
+    tools = json.loads(bridge.stdout.readline())["result"]["tools"]
+    with open("/etc/ellen/agent/prompt.md", encoding="utf-8") as prompt:
+        tell(type="ready", tools=tools, prompt=prompt.read())
+    tell(type="step", text="Thinking it through")
+    threading.Thread(target=answer, daemon=True).start()
+    until = time.monotonic() + minutes * 60
+    while not stopped.is_set():
+        try:
+            asked = orders.get(timeout=1)
+        except queue.Empty:
+            if time.monotonic() > until:
+                collect(hands, hands_name, said)
+                end(False, f"It wasn't done after {minutes} minutes, so it was stopped.")
+            continue
+        if asked.get("done"):
+            end(bool(asked.get("ok")), (str(asked.get("text", "")) + collect(hands, hands_name, said)).strip())
+        given = asked.get("args") or {}
+        tell(type="step", text=describe({"name": str(asked["name"]), "input": given})[:300])
+        ask(asked["call"], "tools/call", name=asked["name"], arguments=given)
+
+
+def work(task, hands_name, head_name, share):
+    # Volumes of tasks that a restart cut short. Once per start is enough, and then none is in use yet.
+    if not os.path.exists("/run/ellen-tidied"):
+        docker("volume", "prune", "--all", "--force", "--filter", "label=ellen-task")
+        open("/run/ellen-tidied", "w").close()
+    for image in ("ellen-hands", "ellen-head"):
+        if docker("image", "inspect", image).returncode:
+            end(False, "The sandbox has no agent in it yet. Run Setup-Sandbox.ps1 again.", problem="setup")
+    docker("volume", "create", "--label", "ellen-task", share, check=True)
+
+    minutes = task.get("minutes", 60)
+    options = ["--gpu", "--reserve", str(int(task.get("reserve", 2048)))] if task.get("gpu") else []
+    hands = subprocess.Popen(
+        ["agent-run", *options, "--name", hands_name, "--share", share, "ellen-hands"],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    running.append(hands)
+    said = []
+
+    def listen():
+        for line in hands.stderr:
+            said.append(line.strip())
+            if line.startswith(("Waiting", "Stopped")):
+                tell(type="step", text=line.strip())
+
+    listener = threading.Thread(target=listen, daemon=True)
+    listener.start()
+    while docker("exec", hands_name, "test", "-S", "/run/agent/hands.sock").returncode:
+        if hands.poll() is not None:
+            listener.join(2)
+            end(False, "The agent's computer didn't start. " + " ".join(said[-3:]))
+        if stopped.wait(0.5):
+            return
+
+    if task.get("brain") == "app":
+        return lend(head_name, hands, hands_name, said, share, minutes)
+    head = subprocess.Popen(
+        ["docker", "run", "--rm", "--interactive", "--init", "--name", head_name, "--network", "agents",
+         "--security-opt", "no-new-privileges", "--cap-drop", "ALL", "--pids-limit", "512", "--memory", "2g",
+         "--volume", "claude-login:/login", "--volume", f"{share}:/run/agent:ro", "ellen-head",
+         "claude", "--print", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+         "--restricted", "--tools", "WebSearch,WebFetch", "--strict-mcp-config", "--mcp-config", "/opt/agent/mcp.json",
+         "--permission-mode", "dontAsk", "--allowedTools", "mcp__computer,WebSearch,WebFetch",
+         "--append-system-prompt-file", "/opt/agent/prompt.md",
+         *(["--model", task["model"]] if task.get("model") else []), *(["--effort", task["effort"]] if task.get("effort") else [])],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    errors = []
+    threading.Thread(target=lambda: errors.extend(head.stderr), daemon=True).start()
+    late = threading.Timer(minutes * 60, lambda: docker("kill", head_name))
+    late.daemon = True
+    late.start()
+    started = time.monotonic()
+    tell(type="step", text="Thinking it through")
+    try:
+        head.stdin.write(task["brief"])
+        head.stdin.close()
+    except BrokenPipeError:
+        pass
+    result = None
+    refused = False
+    for line in head.stdout:
+        try:
+            message = json.loads(line)
+        except ValueError:
+            continue
+        if message.get("type") == "assistant":
+            for block in message["message"]["content"]:
+                if block.get("type") == "tool_use":
+                    tell(type="step", text=describe(block)[:300])
+        elif message.get("error_status") == 401:
+            # Claude Code would go on trying for minutes.
+            refused = True
+            docker("kill", head_name)
+        elif message.get("type") == "result":
+            result = message
+    head.wait()
+    if stopped.is_set():
+        return
+
+    report = str((result or {}).get("result") or "")
+    ok = bool(result) and not result.get("is_error") and result.get("subtype") == "success"
+    if refused or not ok and SIGNED_OUT.search(report + "".join(errors)):
+        end(False, "The agent isn't signed in to Claude.", problem="sign-in")
+    report += collect(hands, hands_name, said)
+    if ok:
+        end(True, report.strip())
+    if not result and time.monotonic() - started >= minutes * 60 - 5:
+        end(False, f"It wasn't done after {minutes} minutes, so it was stopped.")
+    end(False, (report or "".join(errors)[-1000:]).strip() or "The agent stopped without saying why.")
+
+
+def main():
+    task = json.loads(base64.b64decode(sys.stdin.readline()))
+    if not re.fullmatch(r"[0-9a-f-]{8,40}", task["id"]):
+        end(False, "That isn't a task.")
+    if not all(re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,60}|", task.get(key) or "") for key in ("model", "effort")):
+        end(False, "That isn't a model or effort.")
+    hands, head, share = (f"{part}-{task['id']}" for part in ("hands", "head", "share"))
+
+    def tidy():
+        for program in running:
+            if program.poll() is None:
+                os.killpg(program.pid, signal.SIGTERM)
+        docker("rm", "--force", "--volumes", head, hands)
+        docker("volume", "rm", "--force", share)
+
+    def watch():
+        for line in sys.stdin:
+            orders.put(json.loads(base64.b64decode(line)))
+        stopped.set()
+        tidy()
+
+    for _ in range(60):
+        if docker("info").returncode == 0:
+            break
+        time.sleep(1)
+    threading.Thread(target=watch, daemon=True).start()
+    try:
+        work(task, hands, head, share)
+    finally:
+        tidy()
+
+
+main()

@@ -466,6 +466,41 @@ describe("assistant", () => {
     ]);
   });
 
+  test("tells news by itself, but does nothing else until the user speaks", async () => {
+    const box = {
+      tools: [
+        { name: "look", description: "", parameters: {}, unasked: true },
+        { name: "act", description: "", parameters: {} },
+      ],
+      news: vi.fn().mockReturnValueOnce(["A task is done."]).mockReturnValue([]),
+      call: vi.fn(async () => ({ ok: true, text: "Yes." })),
+    };
+    let session: Session;
+    const replies: string[] = [];
+    const results: boolean[] = [];
+    const brain: Brain = {
+      begin: async (started) => void (session = started),
+      reply: async (text, say) => {
+        replies.push(text);
+        for (const name of ["look", "act"]) results.push((await session.callTool(name, {})).ok);
+        say("It's done!");
+      },
+      stop: async () => {},
+    };
+    const folder = temporary();
+    const chats = new Chats(folder);
+    const assistant = new Assistant(brain, new Memory(folder), chats, { name: "Pip", persona: "", moods: ["neutral"], gestures: [] }, [box]);
+    await assistant.tellNews(() => {});
+    expect(replies[0]).toContain("<app>A task is done.</app>");
+    expect(results).toEqual([true, false]);
+    expect(chats.open.recent(100)).toEqual([{ from: "character", text: "It's done!" }]);
+    // Nothing new, so nothing to say.
+    await assistant.tellNews(() => {});
+    expect(replies.length).toBe(1);
+    await assistant.say("Go on.", () => {});
+    expect(results).toEqual([true, false, true, true]);
+  });
+
   test("starts over from memory after a failure", async () => {
     let broken = true;
     const { assistant, begin } = setUp(() => {

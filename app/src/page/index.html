@@ -25,6 +25,7 @@
     </section>
     <div id="stage" aria-hidden="true"></div>
     <button id="show-access" type="button" inert aria-expanded="false" aria-controls="access">Access</button>
+    <button id="show-agents" type="button" inert aria-expanded="false" aria-controls="agents">Agents</button>
     <main inert>
       <div id="chat-bar" hidden>
         <button id="show-chats" type="button" title="Your chats" aria-expanded="false" aria-controls="chats"></button>
@@ -34,6 +35,7 @@
       <section id="chats" aria-label="Your chats" hidden></section>
       <div id="chat" role="log" aria-live="polite"></div>
       <button id="waiting" type="button" hidden></button>
+      <button id="working" type="button" hidden></button>
       <section id="sign-in" hidden>
         <p>Sign in with ChatGPT to start talking. This uses your ChatGPT plan, never API credits.</p>
         <button type="button">Sign in with ChatGPT</button>
@@ -55,7 +57,50 @@
       </div>
       <section id="limits" aria-label="ChatGPT plan usage" hidden></section>
     </main>
-    <section id="access" aria-label="Access" hidden>
+    <section id="agents" class="screen" aria-label="Agents" hidden>
+      <h2>Tasks</h2>
+      <div id="tasks"></div>
+      <h2>Settings</h2>
+      <form id="agent-settings">
+        <label><input type="checkbox" name="on" /> <span>Let <span data-name></span> hand tasks to agents</span></label>
+        <label><span>Whose plan they use</span><select name="provider"></select></label>
+        <p id="provider-about" class="label"></p>
+        <label><span>Model</span><select name="model"></select></label>
+        <label><span>Thinking effort</span><select name="effort"></select></label>
+        <label>
+          <span>Agents at the same time, at most</span>
+          <select name="atOnce"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+        </label>
+        <label>
+          <span>Time for one task, at most</span>
+          <select name="minutes">
+            <option value="15">15 minutes</option>
+            <option value="30">30 minutes</option>
+            <option value="60">1 hour</option>
+            <option value="120">2 hours</option>
+            <option value="240">4 hours</option>
+            <option value="480">8 hours</option>
+          </select>
+        </label>
+        <label><input type="checkbox" name="gpu" /> <span>They may use the graphics card, one at a time</span></label>
+        <label>
+          <span>Graphics memory they leave free</span>
+          <select name="reserve">
+            <option value="1024">1 GB</option>
+            <option value="2048">2 GB</option>
+            <option value="3072">3 GB</option>
+            <option value="4096">4 GB</option>
+            <option value="6144">6 GB</option>
+            <option value="8192">8 GB</option>
+          </select>
+        </label>
+        <p class="label">Changes count for tasks that start from now on. Nothing here opens the sandbox: agents never reach your files, your PC or your home network.</p>
+      </form>
+      <section id="claude-sign-in">
+        <p class="label">Agents need their own sign-in to Claude, once. A window opens where Claude Code asks for it. The app never sees it.</p>
+      </section>
+    </section>
+    <section id="access" class="screen" aria-label="Access" hidden>
       <h2>Waiting for you</h2>
       <div id="requests"></div>
       <h2>Folders</h2>
