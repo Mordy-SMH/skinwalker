@@ -1,4 +1,5 @@
 import type { Task } from "./tasks.ts";
+import { waiting } from "./waiting.ts";
 import type { Lists } from "./whitelist.ts";
 
 /** What a character can be doing. Their animation repeats for as long as it lasts. */
@@ -14,6 +15,7 @@ export const MOMENTS = [
   "request_approved",
   "request_declined",
   "task_started",
+  "task_question",
   "task_done",
   "task_failed",
   "problem",
@@ -81,8 +83,11 @@ export function requestMoment(before: Lists, after: Lists): Moment | null {
 /** What happened to the character's tasks between two looks at the list. */
 export function taskMoment(before: Task[], after: Task[]): Moment | null {
   const was = new Map(before.map(({ id, state }) => [id, state]));
-  for (const { id, state } of after) {
+  const asked = new Set(before.map((task) => waiting(task)?.id));
+  for (const task of after) {
+    const { id, state } = task;
     if (!was.has(id)) return "task_started";
+    if (!asked.has(waiting(task)?.id)) return "task_question";
     if (was.get(id) !== state && state === "done") return "task_done";
     if (was.get(id) !== state && state === "failed") return "task_failed";
   }

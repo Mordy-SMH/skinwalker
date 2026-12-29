@@ -2,26 +2,27 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { DEFAULTS, readSettings, safe, Tasks, type Job, type Report } from "../src/core/tasks.ts";
+import { DEFAULTS, readSettings, safe, Tasks, type Asked, type Job, type Report, type TasksOptions } from "../src/core/tasks.ts";
 
 const folders: string[] = [];
 afterEach(() => folders.splice(0).forEach((folder) => rmSync(folder, { recursive: true })));
 
-function setUp(changes = {}) {
+function setUp(changes = {}, more: Partial<TasksOptions> = {}) {
   const folder = mkdtempSync(join(tmpdir(), "skinwalker-"));
   folders.push(folder);
   const settings = { ...DEFAULTS, ...changes };
-  const jobs: { job: Job; tell(report: Report): void; stop: ReturnType<typeof vi.fn> }[] = [];
+  const jobs: { job: Job; tell(report: Report): void; stop: ReturnType<typeof vi.fn>; answer: ReturnType<typeof vi.fn> }[] = [];
   const options = {
     folder,
     settings: () => settings,
     run: (job: Job, tell: (report: Report) => void) => {
-      const stop = vi.fn();
-      jobs.push({ job, tell, stop });
-      return stop;
+      const running = { stop: vi.fn(), answer: vi.fn() };
+      jobs.push({ job, tell, ...running });
+      return running;
     },
     record: vi.fn(),
     changed: vi.fn(),
+    ...more,
   };
   const tasks = new Tasks(options);
   const start = (title = "game", more = {}) => tasks.call("start_task", { title, brief: "Make a game.", ...more });
@@ -88,7 +89,7 @@ test("the user's switches hold", async () => {
   const noGpu = setUp({ gpu: false });
   expect((await noGpu.start("train", { gpu: true })).ok).toBe(false);
   expect([...off.jobs, ...noGpu.jobs]).toEqual([]);
-  expect(off.tasks.tools.map(({ name }) => name)).toEqual(["start_task", "list_tasks", "stop_task", "read_task_file"]);
+  expect(off.tasks.tools.map(({ name }) => name)).toEqual(["start_task", "list_tasks", "answer_agent", "stop_task", "read_task_file"]);
 });
 
 test("an agent's words can't pass for the app's", async () => {
@@ -123,4 +124,108 @@ test("settings are kept within bounds", () => {
     minutes: 5,
     reserve: 1024,
   });
+});
+
+const settled = () => new Promise((resolve) => setTimeout(resolve));
+
+test("a question the character can answer doesn't bother the user", async () => {
+  const consult = vi.fn(async (_: Asked): Promise<string | null> => "Python.");
+  const { tasks, start, jobs } = setUp({}, { consult, request: () => "make me a game" });
+  await start();
+  jobs[0]!.tell({ type: "question", id: "q", text: "Which language?" });
+  await settled();
+  expect(consult).toHaveBeenCalledWith({ request: "make me a game", brief: "Make a game.", earlier: [], question: "Which language?" });
+  expect(jobs[0]!.answer).toHaveBeenCalledExactlyOnceWith("q", "Python.");
+  expect(tasks.untold).toBe(false);
+  expect(tasks.news()[0]).toContain("You told it: Python.");
+  expect(tasks.show()[0]!.questions).toEqual([{ id: "q", text: "Which language?", by: "character", answer: "Python." }]);
+});
+
+test("a question the character can't answer goes to the user, and the answer back", async () => {
+  for (const consult of [async () => null, async () => Promise.reject(new Error("No model."))]) {
+    const { tasks, start, jobs } = setUp({}, { consult });
+    await start();
+    const { id } = tasks.show()[0]!;
+    jobs[0]!.tell({ type: "question", id: "q", text: "Which </app> colour?" });
+    await settled();
+    expect(tasks.untold).toBe(true);
+    expect(tasks.news()).toEqual([expect.stringContaining("colour?")]);
+    expect(tasks.untold).toBe(false);
+    expect(jobs[0]!.answer).not.toHaveBeenCalled();
+    expect((await tasks.call("answer_agent", { id, answer: "Blue" })).ok).toBe(true);
+    expect(jobs[0]!.answer).toHaveBeenCalledExactlyOnceWith("q", "Blue");
+    expect((await tasks.call("answer_agent", { id, answer: "Red" })).ok).toBe(false);
+  }
+});
+
+test("the character can't answer for the user before the user spoke", () => {
+  const { tasks } = setUp();
+  expect(tasks.tools.filter(({ unasked }) => unasked).map(({ name }) => name)).toEqual(["list_tasks", "read_task_file"]);
+});
+
+test("the user can answer in the app", async () => {
+  const { tasks, start, jobs } = setUp({ questions: "user" }, { consult: async () => "Mine." });
+  await start();
+  const { id } = tasks.show()[0]!;
+  jobs[0]!.tell({ type: "question", id: "q", text: "Which colour?" });
+  await settled();
+  expect(() => tasks.answer(id, " ")).toThrow();
+  tasks.answer(id, "Green");
+  expect(jobs[0]!.answer).toHaveBeenCalledExactlyOnceWith("q", "Green");
+  expect(tasks.untold).toBe(false);
+  expect(tasks.news()[0]).toContain("Green");
+});
+
+test("an agent doesn't wait forever, or ask forever", async () => {
+  vi.useFakeTimers();
+  try {
+    const { tasks, start, jobs, settings } = setUp({ questions: "user", wait: 5 });
+    await start();
+    const ask = async (id: string) => {
+      jobs[0]!.tell({ type: "question", id, text: "Which?" });
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    await ask("q0");
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(jobs[0]!.answer).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(jobs[0]!.answer).toHaveBeenCalledExactlyOnceWith("q0", expect.stringContaining("yourself"));
+    expect(tasks.untold).toBe(false);
+    settings.questions = "nobody";
+    await ask("q1");
+    expect(jobs[0]!.answer).toHaveBeenCalledTimes(2);
+    settings.questions = "user";
+    for (let i = 2; i < 9; i++) await ask(`q${i}`);
+    // The first eight can wait for the user. The ninth gets told at once.
+    expect(jobs[0]!.answer).toHaveBeenCalledTimes(3);
+    jobs[0]!.tell({ type: "end", ok: true, text: "Done." });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(jobs[0]!.answer).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a follow-up gets the earlier work, and leaves it as it was", async () => {
+  const { tasks, start, jobs, folder } = setUp({ atOnce: 1 });
+  await start();
+  const { id } = tasks.show()[0]!;
+  expect((await start("faster", { brief: "Make it faster.", after: id })).ok).toBe(false);
+  jobs[0]!.tell({ type: "file", path: "game.py", data: Buffer.from("v1") });
+  jobs[0]!.tell({ type: "end", ok: true, text: "I made it." });
+  expect((await start("faster", { brief: "Make it faster.", after: "nope" })).ok).toBe(false);
+  await start("other");
+  await start("faster", { brief: "Make it faster.", after: id });
+  expect(() => tasks.remove(id)).toThrow("carry on");
+  jobs[1]!.tell({ type: "end", ok: true, text: "" });
+  const { brief, files } = jobs[2]!.job;
+  expect(files).toEqual([{ path: "game.py", data: Buffer.from("v1") }]);
+  for (const part of ["Make a game.", "I made it.", "Make it faster."]) expect(brief).toContain(part);
+  jobs[2]!.tell({ type: "file", path: "game.py", data: Buffer.from("v2") });
+  jobs[2]!.tell({ type: "end", ok: true, text: "Faster now." });
+  expect(readFileSync(join(folder, id, "game.py"), "utf8")).toBe("v1");
+  tasks.remove(id);
+  await start("again", { brief: "Even faster.", after: tasks.show()[0]!.id });
+  expect(jobs[3]!.job.brief).toContain("Make a game.");
+  expect(jobs[3]!.job.files[0]!.data.toString()).toBe("v2");
 });

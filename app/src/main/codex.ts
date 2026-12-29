@@ -58,8 +58,8 @@ function program(): string {
  * session's tools and nothing else. test/codex.test.ts holds Codex to that.
  */
 export class CodexBrain implements Brain {
-  private model: string | undefined;
-  private effort: string | undefined;
+  /** What the next conversation uses. */
+  uses: { model?: string; effort?: string } = {};
   private child: ChildProcess | null = null;
   private ready: Promise<void> | null = null;
   private lastId = 0;
@@ -124,8 +124,7 @@ export class CodexBrain implements Brain {
 
   /** Use another model from the next conversation on. Leave both out for the plan's default. */
   use(model?: string, effort?: string): void {
-    this.model = model;
-    this.effort = effort;
+    this.uses = { ...(model && { model }), ...(effort && { effort }) };
   }
 
   async begin(session: Session): Promise<void> {
@@ -146,7 +145,7 @@ export class CodexBrain implements Brain {
         description,
         inputSchema: parameters,
       })),
-      ...(this.model && { model: this.model }),
+      ...(this.uses.model && { model: this.uses.model }),
       ...(this.options.provider && { modelProvider: this.options.provider }),
     });
     if (started.isolatedDynamicTools !== true)
@@ -172,7 +171,7 @@ export class CodexBrain implements Brain {
       await this.request("turn/start", {
         threadId: this.thread,
         input: [{ type: "text", text, text_elements: [] }],
-        ...(this.effort && { effort: this.effort }),
+        ...(this.uses.effort && { effort: this.uses.effort }),
       });
       await over;
     } finally {

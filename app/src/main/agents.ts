@@ -55,15 +55,17 @@ export function sandbox({ scripts, codex, command }: SandboxOptions): Runner {
   return (job, tell) => {
     if (process.platform !== "win32" && !command) {
       tell({ type: "end", ok: false, text: "Agents need Windows.", problem: "setup" });
-      return () => {};
+      return { stop() {}, answer() {} };
     }
     const [program, ...args] = command ?? powershell(join(scripts, "Run-Agent.ps1"));
     const child = spawn(program!, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     child.stdin.on("error", () => {});
     const send = (message: object) => child.stdin.write(`${Buffer.from(JSON.stringify(message)).toString("base64")}\n`);
-    const { provider, model, effort, ...rest } = job;
+    const { provider, model, effort, files, ...rest } = job;
     const guest = provider === CHATGPT.id ? new Guest(job, codex, send) : null;
     let over = false;
+    /** What the sandbox's scripts can do. They change only when the user runs setup again. */
+    let version = 1;
     let errors = "";
     const end = (ok: boolean, text: string, problem?: Problem) => {
       if (over) return;
@@ -80,17 +82,24 @@ export function sandbox({ scripts, codex, command }: SandboxOptions): Runner {
       const message = parse(line);
       if (!message) errors = `${errors}\n${line}`.slice(-1000);
       else if (over) return;
+      else if (message.type === "hello") version = Number(message.version);
+      else if (version < 2 && files.length) end(false, "The sandbox is older than the app and can't carry on from earlier work. Run Setup-Sandbox.ps1 again.", "setup");
+      else if (message.type === "question") tell({ type: "question", id: String(message.id), text: String(message.text) });
       else if (message.type === "step") tell({ type: "step", text: String(message.text) });
       else if (message.type === "file") tell({ type: "file", path: String(message.path), data: Buffer.from(message.data, "base64") });
       else if (message.type === "end") end(message.ok === true, String(message.text), guest?.problem ?? message.problem);
       else if (message.type === "ready") void guest?.work(message.tools, message.prompt);
-      else if (message.type === "answer") guest?.answered(message.call, { ok: message.ok === true, text: String(message.text) });
+      else if (message.type === "answer") guest?.answered(String(message.call), { ok: message.ok === true, text: String(message.text) });
     });
-    send(guest ? { ...rest, brain: "app" } : { ...rest, model, effort });
-    return () => {
-      over = true;
-      child.stdin.end();
-      void guest?.close();
+    send({ ...rest, files: files.length, ...(guest ? { brain: "app" } : { model, effort }) });
+    for (const { path, data } of files) send({ put: path, data: data.toString("base64") });
+    return {
+      stop() {
+        over = true;
+        child.stdin.end();
+        void guest?.close();
+      },
+      answer: (id, text) => void (over || send({ answer: id, ok: true, text })),
     };
   };
 }
@@ -99,7 +108,7 @@ export function sandbox({ scripts, codex, command }: SandboxOptions): Runner {
 class Guest {
   problem: Problem | undefined;
   private readonly brain: CodexBrain;
-  private readonly waiting = new Map<number, (result: ToolResult) => void>();
+  private readonly waiting = new Map<string, (result: ToolResult) => void>();
   private calls = 0;
 
   constructor(
@@ -125,7 +134,7 @@ class Guest {
         callTool: (name, args) => {
           // Only what comes after the last tool is the report.
           report = "";
-          const call = ++this.calls;
+          const call = String(++this.calls);
           return new Promise((resolve) => {
             this.waiting.set(call, resolve);
             this.send({ call, name, args });
@@ -139,7 +148,7 @@ class Guest {
     }
   }
 
-  answered(call: number, result: ToolResult): void {
+  answered(call: string, result: ToolResult): void {
     this.waiting.get(call)?.(result);
     this.waiting.delete(call);
   }
