@@ -5,11 +5,11 @@ import type { Message } from "../core/brain.ts";
 import { showAccess } from "./access.ts";
 import { showChats } from "./chats.ts";
 import { showLimits } from "./limits.ts";
-import { Markdown, showTyped } from "./markdown.ts";
 import { Microphone } from "./microphone.ts";
 import { showModels } from "./models.ts";
 import { Body, type Activity } from "./body.ts";
 import { voiceOf } from "./sound.ts";
+import { Markdown, showTyped } from "./markdown.ts";
 import { Speech } from "./speech.ts";
 import { showVoice } from "./voice.ts";
 
