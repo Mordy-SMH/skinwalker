@@ -61,7 +61,8 @@ main {
   overflow-wrap: anywhere;
 }
 
-#chat > :first-child {
+#chat > :first-child,
+#chat > :first-child[hidden] + * {
   margin-top: auto;
 }
 
@@ -74,6 +75,66 @@ main {
 #chat .character:empty::before {
   content: "…";
   color: var(--quiet);
+}
+
+/* What went on behind the reply below it. */
+#chat .thinking {
+  align-self: flex-start;
+  padding: 0 14px;
+  color: var(--quiet);
+  font-size: 13px;
+}
+
+#chat .thinking summary {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+#chat .thinking summary:hover {
+  color: var(--text);
+}
+
+#chat .thinking.busy summary {
+  animation: thinking 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes thinking {
+  to {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #chat .thinking.busy summary {
+    animation: none;
+  }
+}
+
+#chat .thoughts {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 4px 3px;
+  padding-left: 14px;
+  border-left: 2px solid #ffffff24;
+}
+
+#chat .thoughts .summary > * + * {
+  margin-top: 6px;
+}
+
+#chat .thoughts strong {
+  color: #c6c9d3;
+  font-weight: 600;
+}
+
+#chat .step::before {
+  content: "→ ";
+}
+
+#chat .step-problem {
+  color: #ff8f94;
 }
 
 #chat .user {

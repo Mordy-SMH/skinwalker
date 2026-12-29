@@ -19,6 +19,7 @@ import { MOST_FILES } from "../core/recognize.ts";
 import { save } from "../core/save.ts";
 import type { Spot } from "../core/spot.ts";
 import { readSettings as readAgentSettings, Tasks, type AgentSettings } from "../core/tasks.ts";
+import type { Thinking } from "../core/thinking.ts";
 import { Todos, type TodoChange } from "../core/todos.ts";
 import { Whitelist } from "../core/whitelist.ts";
 import { carryOut } from "./actions.ts";
@@ -242,6 +243,7 @@ async function start(): Promise<void> {
     window.webContents.send("part", part);
     desktop?.send("part", part);
   };
+  const think = (thinking: Thinking) => window.webContents.send("thinking", thinking);
   /** Go on without a sound, from this moment. */
   const hush = () => {
     narrator?.hush();
@@ -310,7 +312,7 @@ async function start(): Promise<void> {
     if (!text.trim() && !added.pictures.length && !added.files.length) return "There is nothing to say.";
     return answer((show) => {
       desktop?.send("aside", null);
-      return assistant.say(text.trim(), show, added);
+      return assistant.say(text.trim(), show, think, added);
     });
   });
   handle("looked", (answer) => {
@@ -327,7 +329,7 @@ async function start(): Promise<void> {
       const aside: Aside | null = window.isFocused() ? null : { todos: ready.length };
       desktop?.send("aside", aside);
       if (aside) window.flashFrame(true);
-      return assistant.tellNews(show);
+      return assistant.tellNews(show, think);
     });
     if (!problem || !ready.length) return problem;
     // Without the brain, such as when the plan's limit is reached, the reminder still has to arrive. Taking the news counts it as asked.

@@ -6,6 +6,7 @@ import type { Message } from "./brain.ts";
 import { kindOf as kindOfPicture } from "./pictures.ts";
 import { kindOf, settle, START, type ChatFile, type FileKind, type NewFile } from "./recognize.ts";
 import { save } from "./save.ts";
+import { readThinking } from "./thinking.ts";
 
 const MAX_TITLE = 80;
 const UNTITLED = "New chat";
@@ -243,11 +244,12 @@ function endingOf(name: string, kind: FileKind): string {
 /** Skip a line that was cut off by a crash. */
 function parse(line: string): Message[] {
   try {
-    const { from, text, pictures, files } = JSON.parse(line) as Message;
+    const { from, text, pictures, files, thinking: thoughts } = JSON.parse(line) as Message;
     if (typeof text !== "string" || (from !== "user" && from !== "character")) return [];
     const kept = Array.isArray(pictures) ? pictures.filter((one) => typeof one === "string" && ADDRESS.test(one)) : [];
     const others = Array.isArray(files) ? files.filter((one) => typeof one?.name === "string" && (one.kind === "other" ? !one.file : FILE_ADDRESS.test(one.file))) : [];
-    return [{ from, text, ...(kept.length && { pictures: kept }), ...(others.length && { files: others }) }];
+    const thinking = readThinking(thoughts);
+    return [{ from, text, ...(kept.length && { pictures: kept }), ...(others.length && { files: others }), ...(thinking && { thinking }) }];
   } catch {
     return [];
   }

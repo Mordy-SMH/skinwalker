@@ -79,9 +79,15 @@ export class Files implements Toolbox {
 
   constructor(private readonly options: FilesOptions) {}
 
+  private readonly subject = (args: Record<string, unknown>): string => {
+    const name = this.find(args.file)?.name ?? "";
+    return typeof args.inside === "string" ? `${args.inside} in ${name}` : name;
+  };
+
   readonly tools: Tool[] = [
     {
       name: "open_file",
+      subject: this.subject,
       description:
         `Read a file the user added to this chat. Text, code, Word, PowerPoint, Excel and OpenDocument files come as text, in parts of ${PART} characters. ` +
         `A PDF comes as text and pictures of its pages, ${PDF_PAGES} at a time. A zip archive comes as a list, and "inside" then opens one file in it.`,
@@ -97,6 +103,7 @@ export class Files implements Toolbox {
     },
     {
       name: "play_file",
+      subject: this.subject,
       description:
         `Watch or listen to a part of a video or sound the user added to this chat. Of a video you get up to ${MOST_FRAMES} frames, spread evenly over the part. Start with all of it, then look closer where it matters. ` +
         `With ${FEW} frames or fewer they are larger, which helps with small text.`,
@@ -123,7 +130,7 @@ export class Files implements Toolbox {
   }
 
   async call(name: string, args: Record<string, unknown>): Promise<ToolResult> {
-    const file = this.options.chats.open.files.find((one) => one.file && idOf(one) === args.file);
+    const file = this.find(args.file);
     if (!file) return { ok: false, text: "There is no such file in this chat." };
     const plays = file.kind === "video" || file.kind === "sound";
     if (plays !== (name === "play_file")) return { ok: false, text: `Use ${plays ? "play_file" : "open_file"} for this one.` };
@@ -133,6 +140,10 @@ export class Files implements Toolbox {
     } catch (error) {
       return { ok: false, text: `The file couldn't be read: ${(error as Error).message}` };
     }
+  }
+
+  private find(id: unknown): ChatFile | undefined {
+    return this.options.chats.open.files.find((one) => one.file && idOf(one) === id);
   }
 
   private async play({ file, kind, seconds = 0 }: ChatFile, { from, to, frames }: Record<string, unknown>): Promise<ToolResult> {

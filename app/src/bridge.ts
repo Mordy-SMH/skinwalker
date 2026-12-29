@@ -8,6 +8,7 @@ import type { Heard } from "./core/listener.ts";
 import type { Part } from "./core/narrator.ts";
 import type { Point } from "./core/spot.ts";
 import type { AgentSettings, Task } from "./core/tasks.ts";
+import type { Thinking } from "./core/thinking.ts";
 import type { Todo, TodoChange } from "./core/todos.ts";
 import type { Lists } from "./core/whitelist.ts";
 import type { Provider } from "./main/agents.ts";
@@ -157,6 +158,8 @@ export interface Bridge {
   onPart(listener: (part: Part) => void): void;
   /** The character wants to see or hear a part of a file. */
   onLook(listener: (wanted: { id: number; look: Look }) => void): void;
+  /** What goes on behind the reply on its way, whole each time. It is never spoken. */
+  onThinking(listener: (thinking: Thinking) => void): void;
   /** Say what is left at once, without a sound. */
   onHush(listener: () => void): void;
 }

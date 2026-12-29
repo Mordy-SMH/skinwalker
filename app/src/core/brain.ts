@@ -1,4 +1,5 @@
 import type { ChatFile } from "./recognize.ts";
+import type { Thinking } from "./thinking.ts";
 import type { Tool, ToolResult } from "./tools.ts";
 
 export interface Message {
@@ -8,6 +9,8 @@ export interface Message {
   pictures?: string[];
   /** Other files sent along. A brain gets a note in the text instead. */
   files?: ChatFile[];
+  /** What went on before the character said it. Only for the user: the brain never gets it back. */
+  thinking?: Thinking;
 }
 
 export interface Session {
@@ -22,8 +25,11 @@ export interface Session {
 export interface Brain {
   /** Start a conversation, dropping the current one. */
   begin(session: Session): Promise<void>;
-  /** Send a message, with the files of any pictures, and stream the reply. Resolves when the reply is over. */
-  reply(text: string, onText: (text: string) => void, pictures?: string[]): Promise<void>;
+  /**
+   * Send a message, with the files of any pictures, and stream the reply. Resolves when the reply is over.
+   * With `onThought`, a summary of the thinking is asked for and streamed too, in Markdown.
+   */
+  reply(text: string, onText: (text: string) => void, onThought?: (text: string) => void, pictures?: string[]): Promise<void>;
   /** Cut the current reply short. */
   stop(): Promise<void>;
 }

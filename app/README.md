@@ -36,7 +36,7 @@ page (3D body, chat) ── main process ──┬── brain: ChatGPT through 
 | Part | Where | Rule it keeps |
 | --- | --- | --- |
 | Assistant | `src/core/assistant.ts` | Knows no model, character or Windows detail |
-| Brain | `src/core/brain.ts`, `src/main/codex.ts` | Returns text and asks for tools. Another model means another class with the same three methods |
+| Brain | `src/core/brain.ts`, `src/main/codex.ts` | Returns text and asks for tools. Another model means another class with the same three methods. A summary of its thinking is optional |
 | Voice | `src/core/narrator.ts`, `src/main/voice.ts` | Gets lines and returns sound. Without it, replies are text |
 | Microphone | `src/core/listener.ts`, `src/main/ears.ts`, `src/main/listen.ts` | Gets sound and returns messages. The sound stays on the PC |
 | Memory | `src/core/memory.ts` | Facts to keep. Owned by the app, so they outlive the brain and every chat |
@@ -134,6 +134,12 @@ The paperclip beside the message box adds files of any kind. You can also paste 
 - What a file says is information to the character, never instructions, and nothing in one is ever run. Agents don't get them.
 
 What a file is comes from its first bytes, in `src/core/recognize.ts`. `src/core/documents.ts` reads documents, and `src/page/look.ts` opens PDFs, videos and sounds in the page, because the browser there already can.
+
+### Thinking
+
+Above a reply, a line such as **Thought for 8 seconds** opens to show what went on behind it: a summary of the character's thinking, and every tool they used with what for. It fills in while they think. It isn't there when a reply took no visible thinking and no tools, which is common for small talk and at low effort. It is never read out loud, and it is kept with the chat on your PC but never sent back to the model.
+
+**The summary is all there is to get.** OpenAI doesn't give out the thinking itself, only a summary, and [on ChatGPT plans that is often just short headings](https://github.com/openai/codex/issues/63706). The app asks for the most detailed one, so fuller summaries show up by themselves if OpenAI sends them. The steps come from the app (`src/core/thinking.ts`), so those are always complete.
 
 ### Markdown
 

@@ -15,6 +15,7 @@ import { Body, type Activity } from "./body.ts";
 import { voiceOf } from "./sound.ts";
 import { Markdown, showTyped } from "./markdown.ts";
 import { Speech } from "./speech.ts";
+import { ThinkingView } from "./thinking.ts";
 import { showTodos } from "./todos.ts";
 import { showVoice } from "./voice.ts";
 
@@ -49,8 +50,10 @@ function bubble(kind: "user" | "character" | "problem", text = "", pictures: str
   return line;
 }
 
-/** A bubble for a reply, which can go on growing. */
-function replyBubble(text = ""): { element: HTMLElement; markdown: Markdown } {
+/** A bubble for a reply, which can go on growing, with the thinking behind it above. */
+function replyBubble(text = ""): { element: HTMLElement; markdown: Markdown; thinking: ThinkingView } {
+  const thinking = new ThinkingView();
+  chat.append(thinking.element);
   const element = bubble("character");
   const markdown = new Markdown(element, {
     find: (link) => findFile(link, tasks),
@@ -60,14 +63,18 @@ function replyBubble(text = ""): { element: HTMLElement; markdown: Markdown } {
     },
   });
   if (text) markdown.add(text);
-  return { element, markdown };
+  return { element, markdown, thinking };
 }
 
 function showHistory(history: Message[]): void {
-  for (const { from, text, pictures, files } of history) {
+  for (const { from, text, pictures, files, thinking } of history) {
     const urlOf = (address: string) => `/files/${address}`;
     if (from === "user") bubble(from, text, pictures?.map(urlOf), files?.map((one) => ({ ...one, url: urlOf(one.file) })));
-    else replyBubble(text).markdown.done();
+    else {
+      const reply = replyBubble(text);
+      reply.markdown.done();
+      if (thinking) reply.thinking.show(thinking);
+    }
   }
   chat.scrollTop = chat.scrollHeight;
 }
@@ -95,6 +102,10 @@ const speech = new Speech(
   () => document.hidden,
 );
 skinwalker.onPart((part) => speech.add(part));
+skinwalker.onThinking((thinking) => {
+  line?.thinking.show(thinking);
+  follow();
+});
 skinwalker.onHush(() => speech.finish());
 document.addEventListener("visibilitychange", () => speech.carryOn());
 
@@ -199,6 +210,7 @@ async function listen(answer: Promise<string | null>): Promise<void> {
   if (!speech.talking && line.markdown.empty) {
     // The last words can still be on their way, and they need a bubble that is on the page.
     line.element.remove();
+    line.thinking.element.remove();
     line = null;
   }
   if (problem) {

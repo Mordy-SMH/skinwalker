@@ -21,6 +21,9 @@ type Json = Record<string, any>;
 
 interface Turn {
   onText(text: string): void;
+  onThought?(text: string): void;
+  /** The section of the summary now streaming in, to put a blank line between two. */
+  section?: string;
   id?: string;
   /** The message now streaming in, to put a space between two. */
   item?: string;
@@ -168,9 +171,9 @@ export class CodexBrain implements Brain {
     this.thread = started.thread.id;
   }
 
-  async reply(text: string, onText: (text: string) => void, pictures: string[] = []): Promise<void> {
+  async reply(text: string, onText: (text: string) => void, onThought?: (text: string) => void, pictures: string[] = []): Promise<void> {
     if (!this.thread) throw new BrainError("ChatGPT lost its place. Send your message again.");
-    const over = new Promise<void>((resolve, reject) => (this.turn = { onText, resolve, reject }));
+    const over = new Promise<void>((resolve, reject) => (this.turn = { onText, onThought, resolve, reject }));
     // Codex can stop between the two awaits below. Without this, Node would call that unhandled.
     over.catch(() => {});
     try {
@@ -178,6 +181,8 @@ export class CodexBrain implements Brain {
         threadId: this.thread,
         input: [{ type: "text", text, text_elements: [] }, ...pictures.flatMap(inline).map((url) => ({ type: "image", url }))],
         ...(this.uses.effort && { effort: this.uses.effort }),
+        // Newer models give no summary unless asked. OpenAI never gives the thinking itself.
+        ...(onThought && { summary: "detailed" }),
       });
       await over;
     } finally {
@@ -306,6 +311,11 @@ export class CodexBrain implements Brain {
       if (turn.item && turn.item !== params.itemId) turn.onText(" ");
       turn.item = params.itemId;
       turn.onText(params.delta);
+    } else if (method === "item/reasoning/summaryTextDelta") {
+      const section = `${params.itemId} ${params.summaryIndex}`;
+      if (turn.section && turn.section !== section) turn.onThought?.("\n\n");
+      turn.section = section;
+      turn.onThought?.(params.delta);
     } else if (method === "turn/completed") {
       const { status, error } = params.turn;
       if (status === "failed") turn.reject(explain(error));

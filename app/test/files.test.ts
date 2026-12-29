@@ -136,7 +136,7 @@ describe("files in a chat", () => {
     const reply = vi.fn(async (_: string, say: (text: string) => void) => say("Nice."));
     const character = { name: "Pip", persona: "", moods: [], gestures: [] };
     const assistant = new Assistant({ begin, reply, stop: async () => {} }, new Memory(folder), chats, character, [files]);
-    await assistant.say("", () => {}, { files: [{ path, name, ...measured }] });
+    await assistant.say("", () => {}, undefined, { files: [{ path, name, ...measured }] });
     const [kept] = chats.open.files;
     const id = kept!.file.split("/")[1]?.slice(0, 8);
     const call = (tool: string, args: object = {}) => files.call(tool, { file: id, ...args });
@@ -217,6 +217,12 @@ describe("files in a chat", () => {
     expect(await song.call("play_file", { from: 0, to: 9, frames: 1 })).toMatchObject({ ok: false, text: expect.stringContaining("can't hear") });
   });
 
+  test("the steps behind a reply name the file, not its id", async () => {
+    const { files, id } = await setUp("party.mp4", MP4, film);
+    expect(files.tools.map((tool) => tool.subject?.({ file: id }))).toEqual(["party.mp4", "party.mp4"]);
+    expect(files.tools[0]!.subject?.({ file: "x" })).toBe("");
+  });
+
   test("what goes wrong is said", async () => {
     const { call, look, files } = await setUp("party.mp4", MP4, film);
     look.mockRejectedValueOnce(new Error("It took too long."));
@@ -224,7 +230,7 @@ describe("files in a chat", () => {
     expect((await call("open_file")).text).toContain("Use play_file");
     expect((await files.call("open_file", { file: "../x" })).ok).toBe(false);
     const missing = { path: join(tmpdir(), "not-there"), name: "x" };
-    await expect((await setUp("a.txt", Buffer.from("a"))).assistant.say("", () => {}, { files: [missing] })).rejects.toThrow("“x” couldn't be added");
+    await expect((await setUp("a.txt", Buffer.from("a"))).assistant.say("", () => {}, undefined, { files: [missing] })).rejects.toThrow("“x” couldn't be added");
   });
 
   test("the page's word is checked", () => {

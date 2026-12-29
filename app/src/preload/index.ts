@@ -54,6 +54,7 @@ const bridge: Bridge = {
   onPressing: (listener) => void ipcRenderer.on("pressing", (_, pressing) => listener(pressing)),
   onPart: (listener) => void ipcRenderer.on("part", (_, part) => listener(part)),
   onLook: (listener) => void ipcRenderer.on("look", (_, wanted) => listener(wanted)),
+  onThinking: (listener) => void ipcRenderer.on("thinking", (_, thinking) => listener(thinking)),
   onHush: (listener) => void ipcRenderer.on("hush", () => listener()),
 };
 

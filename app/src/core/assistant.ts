@@ -5,6 +5,7 @@ import { CueReader, gestureTag, moodTag, type Piece } from "./cues.ts";
 import { noteOn } from "./files.ts";
 import type { Memory } from "./memory.ts";
 import type { NewFile } from "./recognize.ts";
+import { ThinkingReader, type Thinking } from "./thinking.ts";
 import type { Tool, Toolbox, ToolResult } from "./tools.ts";
 
 export interface Character {
@@ -39,6 +40,8 @@ export class Assistant {
   /** The reply on its way, if any. It settles without an error. */
   private replying: Promise<void> | null = null;
   private leaving = false;
+  /** The thinking behind the reply on its way. */
+  private thinking: ThinkingReader | null = null;
   /** Whether the reply on its way answers the user, rather than news from the app. */
   private asked = true;
   private readonly toolboxes: Toolbox[];
@@ -62,9 +65,12 @@ export class Assistant {
       }
   }
 
-  /** Say something to the character. Their reply arrives through `show`, piece by piece. */
-  say(text: string, show: (piece: Piece) => void, added?: Added): Promise<void> {
-    return this.start(text, show, added);
+  /**
+   * Say something to the character, with any files. Their reply arrives through `show`, piece by piece.
+   * What goes on behind it arrives through `think`, whole each time it changes.
+   */
+  say(text: string, show: (piece: Piece) => void, think?: (thinking: Thinking) => void, added?: Added): Promise<void> {
+    return this.start(text, show, think, added);
   }
 
   /** Whether something came up that the character should speak up about. Any toolbox can cause that. */
@@ -73,14 +79,14 @@ export class Assistant {
   }
 
   /** Have the character speak up about news, without a message from the user. */
-  tellNews(show: (piece: Piece) => void): Promise<void> {
-    return this.start(null, show);
+  tellNews(show: (piece: Piece) => void, think?: (thinking: Thinking) => void): Promise<void> {
+    return this.start(null, show, think);
   }
 
-  private start(text: string | null, show: (piece: Piece) => void, added: Added = {}): Promise<void> {
+  private start(text: string | null, show: (piece: Piece) => void, think: (thinking: Thinking) => void = () => {}, added: Added = {}): Promise<void> {
     if (this.replying || this.leaving) return Promise.reject(new Error("The last reply isn't finished yet."));
     this.asked = text !== null;
-    const work = this.answer(this.chats.open, text, show, added);
+    const work = this.answer(this.chats.open, text, show, think, added);
     const over = () => void (this.replying = null);
     this.replying = work.then(over, over);
     return work;
@@ -101,8 +107,15 @@ export class Assistant {
     }
   }
 
-  private async answer(chat: Chat, text: string | null, show: (piece: Piece) => void, added: Added): Promise<void> {
+  private async answer(
+    chat: Chat,
+    text: string | null,
+    show: (piece: Piece) => void,
+    think: (thinking: Thinking) => void,
+    added: Added,
+  ): Promise<void> {
     let reply = "";
+    const thinking = (this.thinking = new ThinkingReader(think, () => this.now().getTime()));
     try {
       if (this.used > FULL) await this.begin(chat);
       const files = await chat.keepFiles(added.files ?? []);
@@ -112,7 +125,10 @@ export class Assistant {
       if (this.leaving) return;
       const { moods, gestures } = this.character;
       const cues = new CueReader(moods, gestures, (piece) => {
-        if (piece.type === "text") reply += piece.text;
+        if (piece.type === "text") {
+          reply += piece.text;
+          thinking.pause();
+        }
         show(piece);
       });
       const news = this.toolboxes.flatMap((box) => box.news?.() ?? []).map((one) => `<app>${one}</app>\n`);
@@ -121,6 +137,7 @@ export class Assistant {
       await this.brain.reply(
         `<now>${this.now().toString()}</now>\n${news.join("")}${files.map(noteOn).join("")}${message}`,
         (chunk) => cues.push(chunk),
+        (thought) => thinking.add(thought),
         this.paths(pictures),
       );
       cues.end();
@@ -129,7 +146,10 @@ export class Assistant {
       this.used = Infinity;
       throw error;
     } finally {
-      if (reply.trim()) chat.add({ from: "character", text: reply.trim() });
+      thinking.pause();
+      this.thinking = null;
+      const thoughts = thinking.thinking;
+      if (reply.trim()) chat.add({ from: "character", text: reply.trim(), ...(thoughts && { thinking: thoughts }) });
       this.used += (text?.length ?? 0) + (added.pictures?.length ?? 0) * PICTURE + reply.length;
     }
   }
@@ -175,8 +195,19 @@ export class Assistant {
 
   private async callTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
     const box = this.owners.get(name);
+    const tool = box?.tools.find((one) => one.name === name);
+    const done = this.thinking?.step(name, tool, args);
+    const result = await this.use(box, tool, name, args).catch((error) => {
+      done?.({ ok: false, text: "Something went wrong." });
+      throw error;
+    });
+    done?.(result);
+    return result;
+  }
+
+  private async use(box: Toolbox | undefined, tool: Tool | undefined, name: string, args: Record<string, unknown>): Promise<ToolResult> {
     if (!box) return { ok: false, text: `There is no tool called ${name}.` };
-    if (!this.asked && !box.tools.find((tool) => tool.name === name)?.unasked)
+    if (!this.asked && !tool?.unasked)
       return { ok: false, text: "You can only do that after the user says something. Tell them the news first." };
     const result = await box.call(name, args);
     this.used += result.text.length + (result.images?.length ?? 0) * FRAME;
