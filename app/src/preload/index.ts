@@ -26,6 +26,7 @@ const bridge: Bridge = {
   useAgents: (settings) => ipcRenderer.invoke("useAgents", settings),
   signInAgents: () => ipcRenderer.invoke("signInAgents"),
   stopTask: (id) => ipcRenderer.invoke("stopTask", id),
+  answerTask: (id, text) => ipcRenderer.invoke("answerTask", { id, text }),
   removeTask: (id) => ipcRenderer.invoke("removeTask", id),
   showTaskFiles: (id) => ipcRenderer.invoke("showTaskFiles", id),
   onVoice: (listener) => void ipcRenderer.on("voice", (_, voice) => listener(voice)),

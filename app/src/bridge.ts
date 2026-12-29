@@ -97,6 +97,8 @@ export interface Bridge {
   setFolderWrite(path: string, write: boolean): Promise<string | null>;
   removeFolder(path: string): Promise<string | null>;
   agents(): Promise<Agents>;
+  /** Answer what a task's agent asked, without the character in between. Resolves to an error message or null. */
+  answerTask(id: string, text: string): Promise<string | null>;
   /** Used for every task that starts from now on. */
   useAgents(settings: AgentSettings): Promise<Agents>;
   // These four resolve to an error message or null.
