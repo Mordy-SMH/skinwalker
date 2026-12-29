@@ -142,8 +142,25 @@ test("pictures reach the model, now and from earlier", async () => {
   expect(said).toEqual([[image], [{ type: "input_text", text: "and this?" }, image]].map((one) => one.map((part) => expect.objectContaining(part))));
 });
 
-test("every model on offer takes pictures", async () => {
+test("a tool can show the model frames and play it sound", async () => {
+  const frame = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const header = Buffer.from("RIFF\x24\x19\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data\0\x19\0\0", "latin1");
+  const sound = `data:audio/wav;base64,${Buffer.concat([header, Buffer.alloc(6400)]).toString("base64")}`;
+  const { model, reply } = await setUp([{ call: "open_app", args: {} }, { say: "I see." }], {
+    callTool: async () => ({ ok: true, text: "Frames.", images: [frame], sound }),
+  });
+  await reply("watch");
+  const { output } = model.requests[1].input.find((item: any) => item.type === "function_call_output");
+  expect(output).toEqual([
+    { type: "input_text", text: "Frames." },
+    expect.objectContaining({ type: "input_image", image_url: frame }),
+    { type: "input_audio", audio_url: sound },
+  ]);
+});
+
+test("every model on offer takes pictures, and some take sound", async () => {
   const { brain } = await setUp([]);
+  expect((await brain.models()).some(({ hears }) => hears)).toBe(true);
   const { data } = await (brain as any).request("model/list", {});
   for (const { model, inputModalities } of data) expect([model, inputModalities]).toEqual([model, expect.arrayContaining(["image"])]);
 });

@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFile, open, rm } from "node:fs/promises";
+import { basename, join } from "node:path";
 import type { Message } from "./brain.ts";
-import { kindOf } from "./pictures.ts";
+import { kindOf as kindOfPicture } from "./pictures.ts";
+import { kindOf, settle, START, type ChatFile, type FileKind, type NewFile } from "./recognize.ts";
 import { save } from "./save.ts";
 
 const MAX_TITLE = 80;
@@ -23,10 +25,11 @@ export interface ChatList {
   all: ChatInfo[];
 }
 
-/** A picture's address: the chat it is in, and its file in that chat's folder. */
+/** The address of a picture or another file: the chat it is in, and its file in that chat's folder. */
 const ADDRESS = /^[\w-]+\/[\w-]+\.(png|jpg)$/;
+const FILE_ADDRESS = /^[\w-]+\/[\w-]+\.\w+$/;
 
-/** One conversation, kept in a file with a message on each line. Its pictures are in a folder of the same name. */
+/** One conversation, kept in a file with a message on each line. Its pictures and files are in a folder of the same name. */
 export class Chat {
   /** The name the user gave it, if any. */
   name = "";
@@ -45,7 +48,7 @@ export class Chat {
 
   get info(): ChatInfo {
     const [message] = this.messages;
-    const first = message ? message.text.replace(/\s+/g, " ").trim() || "Picture" : UNTITLED;
+    const first = message ? message.text.replace(/\s+/g, " ").trim() || (message.files?.[0]?.name || "Picture") : UNTITLED;
     const title = this.name || (first.length > MAX_TITLE ? `${first.slice(0, MAX_TITLE - 1)}…` : first);
     return { id: this.id, title, at: this.at };
   }
@@ -59,13 +62,40 @@ export class Chat {
 
   /** Keep pictures with this chat. Returns their addresses, for a message. */
   keep(pictures: Uint8Array[]): string[] {
-    const folder = this.file.slice(0, -".jsonl".length);
-    if (pictures.length) mkdirSync(folder, { recursive: true });
+    const folder = this.attachments(pictures.length);
     return pictures.map((picture) => {
-      const name = `${randomUUID()}.${kindOf(picture) === "png" ? "png" : "jpg"}`;
+      const name = `${randomUUID()}.${kindOfPicture(picture) === "png" ? "png" : "jpg"}`;
       writeFileSync(join(folder, name), picture);
       return `${this.id}/${name}`;
     });
+  }
+
+  /** Copy files to this chat, so that they outlive the user's own. */
+  async keepFiles(files: NewFile[]): Promise<ChatFile[]> {
+    const kept: ChatFile[] = [];
+    for (const { path, ...about } of files) {
+      try {
+        const { size, start } = await look(path);
+        const kind = settle(kindOf(start), { size, ...about });
+        const file = kind === "other" ? "" : `${this.id}/${randomUUID()}${endingOf(about.name, kind)}`;
+        if (file) await copyFile(path, join(this.attachments(1), basename(file)), constants.COPYFILE_FICLONE);
+        kept.push({ file, size, kind, ...about });
+      } catch (error) {
+        for (const { file } of kept) if (file) await rm(join(this.attachments(1), basename(file)), { force: true });
+        throw new Error(`“${about.name}” couldn't be added: ${(error as Error).message}`);
+      }
+    }
+    return kept;
+  }
+
+  get files(): ChatFile[] {
+    return this.messages.flatMap(({ files = [] }) => files);
+  }
+
+  private attachments(wanted: number): string {
+    const folder = this.file.slice(0, -".jsonl".length);
+    if (wanted) mkdirSync(folder, { recursive: true });
+    return folder;
   }
 
   /** The latest messages that fit in this many characters, oldest first. */
@@ -192,13 +222,32 @@ export class Chats {
   }
 }
 
+async function look(path: string): Promise<{ size: number; start: Uint8Array }> {
+  const file = await open(path);
+  try {
+    const { size } = await file.stat();
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(START), 0, START, 0);
+    return { size, start: buffer.subarray(0, bytesRead) };
+  } finally {
+    await file.close();
+  }
+}
+
+/** The name can end in anything, so only a harmless ending is kept. The browser goes by it when it plays the file. */
+function endingOf(name: string, kind: FileKind): string {
+  if (kind === "pdf") return ".pdf";
+  if (kind === "document") return ".data";
+  return /\.(mp4|webm|mkv|mov|m4v|mp3|m4a|m4b|aac|wav|ogg|oga|opus|flac)$/i.exec(name)?.[0].toLowerCase() ?? (kind === "video" ? ".mp4" : ".mp3");
+}
+
 /** Skip a line that was cut off by a crash. */
 function parse(line: string): Message[] {
   try {
-    const { from, text, pictures } = JSON.parse(line) as Message;
+    const { from, text, pictures, files } = JSON.parse(line) as Message;
     if (typeof text !== "string" || (from !== "user" && from !== "character")) return [];
     const kept = Array.isArray(pictures) ? pictures.filter((one) => typeof one === "string" && ADDRESS.test(one)) : [];
-    return [{ from, text, ...(kept.length && { pictures: kept }) }];
+    const others = Array.isArray(files) ? files.filter((one) => typeof one?.name === "string" && (one.kind === "other" ? !one.file : FILE_ADDRESS.test(one.file))) : [];
+    return [{ from, text, ...(kept.length && { pictures: kept }), ...(others.length && { files: others }) }];
   } catch {
     return [];
   }

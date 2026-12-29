@@ -1,3 +1,4 @@
+import type { ChatFile } from "./recognize.ts";
 import type { Tool, ToolResult } from "./tools.ts";
 
 export interface Message {
@@ -5,6 +6,8 @@ export interface Message {
   text: string;
   /** Pictures sent along. What the strings are depends on who holds the message: an address from Chats, or a file for a brain. */
   pictures?: string[];
+  /** Other files sent along. A brain gets a note in the text instead. */
+  files?: ChatFile[];
 }
 
 export interface Session {
@@ -33,6 +36,8 @@ export interface Model {
   defaultEffort: string;
   /** What the user's plan picks by itself. */
   isDefault: boolean;
+  /** Whether it takes sound. */
+  hears: boolean;
 }
 
 /** One of the plan's usage limits, as the provider reports it. */

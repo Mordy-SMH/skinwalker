@@ -2,6 +2,7 @@ import type { Animations } from "./core/animations.ts";
 import type { Limit, Message, Model } from "./core/brain.ts";
 import type { CheckIns } from "./core/check-ins.ts";
 import type { ChatList } from "./core/chats.ts";
+import type { Look, Seen } from "./core/files.ts";
 import type { Folder } from "./core/folders.ts";
 import type { Heard } from "./core/listener.ts";
 import type { Part } from "./core/narrator.ts";
@@ -70,6 +71,14 @@ export interface Models {
   effort: string;
 }
 
+/** A file as the page sends it. Preload finds out where it is. */
+export interface SentFile {
+  file: File;
+  seconds?: number;
+  width?: number;
+  height?: number;
+}
+
 /** What the character may do on the PC. */
 export interface Access extends Lists {
   folders: Folder[];
@@ -80,8 +89,10 @@ export interface Bridge {
   state(): Promise<State>;
   /** These two resolve to an error message, or null if all went well. */
   signIn(): Promise<string | null>;
-  /** The pictures are PNG or JPEG. */
-  say(text: string, pictures: Uint8Array[]): Promise<string | null>;
+  /** The pictures are PNG or JPEG. The other files have to be on the PC. */
+  say(text: string, pictures: Uint8Array[], files: SentFile[]): Promise<string | null>;
+  /** What `onLook` asked for, or what went wrong. */
+  looked(id: number, seen: Seen | string): void;
   /** Let the character speak up about what came up. Resolves like `say`. */
   tellNews(): Promise<string | null>;
   /** Cut a reply short, and the voice too. */
@@ -144,6 +155,8 @@ export interface Bridge {
   /** Whether there is something to speak up about. */
   onPressing(listener: (pressing: boolean) => void): void;
   onPart(listener: (part: Part) => void): void;
+  /** The character wants to see or hear a part of a file. */
+  onLook(listener: (wanted: { id: number; look: Look }) => void): void;
   /** Say what is left at once, without a sound. */
   onHush(listener: () => void): void;
 }

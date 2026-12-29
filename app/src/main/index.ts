@@ -1,17 +1,21 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, createReadStream, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
+import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, powerMonitor, screen, shell, type MediaAccessPermissionRequest } from "electron";
 import type { Access, Aside, Agents, Models, Shown, ShownCharacter, State, Todos as ShownTodos } from "../bridge.ts";
 import { readCheckIns, type CheckIns } from "../core/check-ins.ts";
-import { Assistant } from "../core/assistant.ts";
+import { Assistant, type Added } from "../core/assistant.ts";
 import { Chats } from "../core/chats.ts";
 import { consult } from "../core/consult.ts";
+import { Files, readNewFiles, type Seen } from "../core/files.ts";
 import { Folders } from "../core/folders.ts";
 import { Memory } from "../core/memory.ts";
 import type { Piece } from "../core/cues.ts";
 import { Narrator, type Part } from "../core/narrator.ts";
 import { readPictures } from "../core/pictures.ts";
+import { MOST_FILES } from "../core/recognize.ts";
 import { save } from "../core/save.ts";
 import type { Spot } from "../core/spot.ts";
 import { readSettings as readAgentSettings, Tasks, type AgentSettings } from "../core/tasks.ts";
@@ -23,6 +27,7 @@ import { listCharacters, readCharacter, type Pack } from "./characters.ts";
 import { CodexBrain, type CodexOptions } from "./codex.ts";
 import { Desktop } from "./desktop.ts";
 import { Ears } from "./ears.ts";
+import { Looker } from "./looker.ts";
 import { SPEECH_MODEL } from "./speech-model.ts";
 import { Voice } from "./voice.ts";
 
@@ -42,6 +47,8 @@ interface Settings {
 const PAGE = "app://skinwalker";
 /** Characters of a chat the page shows. */
 const SHOWN = 200_000;
+/** What the page may load from a chat. Nothing here can run. */
+const SHOWN_FILES = /\.(png|jpg|pdf|mp4|webm|mkv|mov|m4v|mp3|m4a|m4b|aac|wav|ogg|oga|opus|flac)$/;
 /** Seconds without the mouse or keyboard after which the user has walked away. */
 const AWAY = 600;
 /** How often to look whether it is time to check in, in milliseconds. */
@@ -53,7 +60,7 @@ const data = app.getPath("userData");
 const settingsFile = join(data, "settings.json");
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
 ]);
 
 app.on("web-contents-created", (_, contents) => {
@@ -77,7 +84,7 @@ async function start(): Promise<void> {
   const chosen = settings.character ?? characters[0];
 
   const kept = join(data, "memory", chosen ?? "nobody");
-  serve({ "/characters/": charactersFolder, "/pictures/": join(kept, "chats"), "/": join(app.getAppPath(), "dist/page") });
+  serve({ "/characters/": charactersFolder, "/files/": join(kept, "chats"), "/pdfjs/": join(app.getAppPath(), "node_modules/pdfjs-dist"), "/": join(app.getAppPath(), "dist/page") });
   const window = createWindow();
   /** Null when there is no character to show. */
   let desktop: Desktop | null = null;
@@ -190,7 +197,11 @@ async function start(): Promise<void> {
 
   const memory = new Memory(kept);
   const chats: Chats = new Chats(kept, () => window.webContents.send("chats", chats.list()));
-  const assistant = character && new Assistant(brain, memory, chats, character, [whitelist, folders, tasks, todos]);
+  const looker = new Looker((wanted) => window.webContents.send("look", wanted));
+  /** Whether the model in use takes sound. */
+  let hears = false;
+  const files = new Files({ chats, hears: () => hears, look: (look) => looker.look(look) });
+  const assistant = character && new Assistant(brain, memory, chats, character, [whitelist, folders, tasks, todos, files]);
   let pressing = false;
   /** Tell the chat when there is something to speak up about. It picks a quiet moment. */
   const look = () => {
@@ -288,19 +299,23 @@ async function start(): Promise<void> {
     return problemWith(reply.finally(() => telling?.end()).finally(() => desktop?.send("waiting", false)));
   };
   handle("say", (message) => {
-    const { text, pictures: sent } = message as { text: string; pictures: unknown };
+    const { text, ...sent } = message as { text: string; pictures: unknown; files: unknown };
     if (!assistant || typeof text !== "string") return "There is nobody to talk to.";
-    let pictures: Uint8Array[];
+    let added: Required<Added>;
     try {
-      pictures = readPictures(sent);
+      added = { pictures: readPictures(sent.pictures), files: readNewFiles(sent.files, MOST_FILES) };
     } catch (error) {
       return (error as Error).message;
     }
-    if (!text.trim() && !pictures.length) return "There is nothing to say.";
+    if (!text.trim() && !added.pictures.length && !added.files.length) return "There is nothing to say.";
     return answer((show) => {
       desktop?.send("aside", null);
-      return assistant.say(text.trim(), show, pictures);
+      return assistant.say(text.trim(), show, added);
     });
+  });
+  handle("looked", (answer) => {
+    const { id, seen } = answer as { id: number; seen: Seen | string };
+    looker.done(id, seen);
   });
   /** The to-dos that the character asked about last. */
   let askedAbout: string[] = [];
@@ -435,6 +450,7 @@ async function start(): Promise<void> {
     if (!model) return null;
     const effort = model.efforts.find((one) => one === settings.effort) ?? model.defaultEffort;
     brain.use(model.id, effort);
+    ({ hears } = model);
     return { list, model: model.id, effort };
   };
   handle("models", models);
@@ -500,15 +516,34 @@ function readSettings(problems: string[]): Settings {
   }
 }
 
-/** Serve the page and the character packs, and nothing outside those folders. */
+/** Serve the page, the character packs and the files in chats, and nothing outside those folders. */
 function serve(folders: Record<string, string>): void {
   protocol.handle("app", (request) => {
     const path = decodeURIComponent(new URL(request.url).pathname);
     const prefix = Object.keys(folders).find((start) => path.startsWith(start))!;
     const folder = folders[prefix]!;
     const file = resolve(folder, path.slice(prefix.length));
-    if (!file.startsWith(folder + sep)) return new Response(null, { status: 404 });
+    // Other files in chats are only for the main process.
+    const closed = prefix === "/files/" && !SHOWN_FILES.test(file);
+    if (closed || !file.startsWith(folder + sep)) return new Response(null, { status: 404 });
+    const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("range") ?? "");
+    if (range) return part(file, Number(range[1]), range[2] ? Number(range[2]) : Infinity).catch(() => new Response(null, { status: 404 }));
     return net.fetch(pathToFileURL(file).href).catch(() => new Response(null, { status: 404 }));
+  });
+}
+
+/** A part of a file. A video can only be played from any point if it comes in parts. */
+async function part(file: string, start: number, last: number): Promise<Response> {
+  const { size } = await stat(file);
+  const end = Math.min(last, size - 1);
+  if (start > end) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+  return new Response(Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream, {
+    status: 206,
+    headers: {
+      "content-length": String(end - start + 1),
+      "content-range": `bytes ${start}-${end}/${size}`,
+      "accept-ranges": "bytes",
+    },
   });
 }
 

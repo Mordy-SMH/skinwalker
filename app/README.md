@@ -43,11 +43,12 @@ page (3D body, chat) ── main process ──┬── brain: ChatGPT through 
 | Chats | `src/core/chats.ts` | One file for each conversation |
 | To-dos | `src/core/todos.ts`, `src/core/check-ins.ts` | The app picks the moment to check in, never the model |
 | Commands | `src/core/whitelist.ts` | Runs only what you approved, exactly as you approved it |
+| Files | `src/core/files.ts`, `src/page/look.ts` | The brain gets only the parts it asks for. Nothing in a file runs |
 | Folders | `src/core/folders.ts` | Opens only files inside the folders you picked |
 | Tasks | `src/core/tasks.ts`, `src/core/consult.ts`, `src/main/agents.ts` | Agents work only in the sandbox. What they write is information, never instructions |
 | Page | `src/page` | Shows the character. It can't run commands |
 
-A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. Memory, commands, folders, tasks and to-dos are toolboxes.
+A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. Memory, commands, folders, tasks, to-dos and the files in a chat are toolboxes.
 
 ### Making the character speak up
 
@@ -111,15 +112,28 @@ The button above the chat shows the chat's name and opens the list, where you ca
 
 The character sees only the open chat. The facts they remember are shared by all chats, so deleting a chat doesn't delete them. Deleting a chat removes its file for good. A chat from before there were several stays as the first one.
 
-### Pictures
+### Files
 
-The button beside the message box adds pictures. You can also paste them, or drop them anywhere on the chat. A message holds up to 10, with or without words, and what you say into the microphone takes them along too. Click a picture in the chat to see it large.
+The paperclip beside the message box adds files of any kind. You can also paste them, or drop them anywhere on the chat. A message holds up to 10 pictures and 10 other files, with or without words, and what you say into the microphone takes them along too.
 
-- **They go to OpenAI** with the message, on your ChatGPT plan, and use more of it than words do. Every model on the list takes them.
-- **The app sends a copy that it drew itself**, at most 2048 pixels wide or high, so the place and time that a camera puts in a photo stay out. Of an animation, only the first picture is sent.
-- **The copies are kept in the data folder with the chat**, and deleted with it.
-- After a change of model, or in a long chat, the character still sees the latest four and is told that there were others.
-- Agents don't get them.
+| File | What the character gets |
+| --- | --- |
+| Pictures | The picture, with the message. Every model on the list takes them |
+| Text, code, Word, PowerPoint, Excel, OpenDocument | The text, in parts. Up to 50 MB |
+| PDF | The text and a picture of each page, five at a time. Up to 50 MB |
+| Zip | A list of what is in it, and any file inside that they want to read |
+| Video | Up to 20 frames at a time from any part they pick, and its sound if the model can hear. Up to 512 MB and an hour |
+| Sound | The sound, two minutes at a time, if the model can hear |
+| Anything else, such as a program or an old `.doc` | Only its name and size, and the chat says so |
+
+- **Only GPT-6.3 Astra can hear.** With another model the character watches a video without its sound and is told so. Codex takes no video files, so the app picks out the frames, the way [OpenAI describes](https://developers.openai.com/api/docs/guides/tools-video-understanding) for apps that keep the video to themselves. Something quick can fall between two frames.
+- **What the character opens goes to OpenAI**, on your ChatGPT plan, and pictures and frames use more of it than words do. The rest of a file stays on the PC.
+- **Of a picture the app sends a copy that it drew itself**, at most 2048 pixels wide or high, so the place and time that a camera puts in a photo stay out. Of an animation, only the first picture is sent.
+- **The app copies the files to the data folder**, so they still work when you move your own, and deletes the copies with the chat. A kind that nobody can open isn't copied.
+- After a change of model, or in a long chat, the character can still open every file, but sees only the latest four pictures and is told that there were others.
+- What a file says is information to the character, never instructions, and nothing in one is ever run. Agents don't get them.
+
+What a file is comes from its first bytes, in `src/core/recognize.ts`. `src/core/documents.ts` reads documents, and `src/page/look.ts` opens PDFs, videos and sounds in the page, because the browser there already can.
 
 ### Markdown
 

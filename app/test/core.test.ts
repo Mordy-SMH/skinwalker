@@ -498,8 +498,8 @@ describe("assistant", () => {
 
   test("the brain gets the pictures, and only the latest ones again after a fresh start", async () => {
     const { assistant, chats, begin, reply } = setUp((_, say) => say("Nice."));
-    await assistant.say("look", () => {}, [PNG, PNG, PNG]);
-    await assistant.say("", () => {}, [JPEG, JPEG]);
+    await assistant.say("look", () => {}, { pictures: [PNG, PNG, PNG] });
+    await assistant.say("", () => {}, { pictures: [JPEG, JPEG] });
     const [first, second] = chats.open.recent(100).flatMap(({ pictures }) => (pictures ? [pictures.map((one) => join(chats.folder, one))] : []));
     expect(reply.mock.calls.map((call) => call[2])).toEqual([first, second]);
     assistant.refresh();

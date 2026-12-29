@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <title>Skinwalker</title>
     <link rel="stylesheet" href="./style.css" />
@@ -43,14 +43,12 @@
         <button type="button">Sign in with ChatGPT</button>
       </section>
       <p id="listening" role="status" hidden></p>
-      <div id="attached" aria-label="Pictures to send" hidden></div>
+      <div id="attached" aria-label="Files to send" hidden></div>
       <form id="say" hidden>
-        <input id="pick-pictures" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif" multiple hidden />
-        <button id="add-pictures" class="quiet icon" type="button" aria-label="Add pictures" title="Add pictures. You can also paste them, or drop them anywhere.">
+        <input id="pick-files" type="file" multiple hidden />
+        <button id="add-files" class="quiet icon" type="button" aria-label="Add files" title="Add files of any kind. You can also paste them, or drop them anywhere.">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="16" rx="3" />
-            <circle cx="8.5" cy="9.5" r="1.5" />
-            <path d="m4 18 5.5-5 3.5 3 3-2.5 4.5 4" />
+            <path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.4 3.4 0 0 1 4.8 4.8l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L14.5 7.2" />
           </svg>
         </button>
         <textarea rows="1" aria-label="Message" autofocus></textarea>

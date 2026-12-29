@@ -6,6 +6,7 @@ import { addressOf, findFile } from "../core/links.ts";
 import { showAccess } from "./access.ts";
 import { showAgents } from "./agents.ts";
 import { showChats } from "./chats.ts";
+import { Attached, showFiles, showPictures, type ShownFile } from "./files.ts";
 import { showLimits } from "./limits.ts";
 import { loaded, progress, voiceProgress } from "./loading.ts";
 import { Microphone } from "./microphone.ts";
@@ -13,7 +14,6 @@ import { showModels } from "./models.ts";
 import { Body, type Activity } from "./body.ts";
 import { voiceOf } from "./sound.ts";
 import { Markdown, showTyped } from "./markdown.ts";
-import { Attached, showPictures } from "./pictures.ts";
 import { Speech } from "./speech.ts";
 import { showTodos } from "./todos.ts";
 import { showVoice } from "./voice.ts";
@@ -37,11 +37,12 @@ view.lookAt("pointer");
 /** Null until a body has loaded. */
 let body: Body | null = null;
 
-function bubble(kind: "user" | "character" | "problem", text = "", pictures: string[] = []): HTMLElement {
+function bubble(kind: "user" | "character" | "problem", text = "", pictures: string[] = [], files: ShownFile[] = []): HTMLElement {
   const line = document.createElement("div");
   line.className = kind;
   if (kind === "user") showTyped(line, text);
   else line.textContent = text;
+  if (files.length) line.prepend(showFiles(files));
   if (pictures.length) line.prepend(showPictures(pictures));
   chat.append(line);
   chat.scrollTop = chat.scrollHeight;
@@ -63,8 +64,9 @@ function replyBubble(text = ""): { element: HTMLElement; markdown: Markdown } {
 }
 
 function showHistory(history: Message[]): void {
-  for (const { from, text, pictures } of history) {
-    if (from === "user") bubble(from, text, pictures?.map((address) => `/pictures/${address}`));
+  for (const { from, text, pictures, files } of history) {
+    const urlOf = (address: string) => `/files/${address}`;
+    if (from === "user") bubble(from, text, pictures?.map(urlOf), files?.map((one) => ({ ...one, url: urlOf(one.file) })));
     else replyBubble(text).markdown.done();
   }
   chat.scrollTop = chat.scrollHeight;
@@ -159,18 +161,18 @@ form.onsubmit = (event) => {
   void say(text);
 };
 
-/** Send a message, with the pictures that wait for one, and see the reply through. */
+/** Send a message, with the files that wait for one, and see the reply through. */
 async function say(text: string): Promise<void> {
-  // Nothing else may be sent while the pictures are being read.
+  // Nothing else may be sent while they are being read.
   waiting = true;
-  const pictures = await attached.take();
+  const { pictures, files } = await attached.take();
   waiting = false;
-  if (!text && !pictures.length) return;
+  if (!text && !pictures.length && !files.length) return;
   speech.finish();
   line?.markdown.done();
-  bubble("user", text, pictures.map(({ url }) => url));
+  bubble("user", text, pictures.map(({ url }) => url), files);
   body?.moment("message_sent");
-  return listen(skinwalker.say(text, pictures.map(({ bytes }) => bytes)));
+  return listen(skinwalker.say(text, pictures.map(({ bytes }) => bytes), files.map(({ sent }) => sent)));
 }
 
 /** Whether something came up that the character should speak up about. */

@@ -120,7 +120,44 @@ main {
   height: 120px;
 }
 
-#chat .pictures + * {
+.files {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.files video {
+  max-width: 100%;
+  max-height: 260px;
+  border-radius: 12px;
+}
+
+.files audio {
+  width: 300px;
+  max-width: 100%;
+}
+
+.card {
+  min-width: 0;
+  max-width: 300px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: var(--back);
+  color: var(--text);
+}
+
+.card :is(b, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card small {
+  color: var(--quiet);
+}
+
+#chat :is(.pictures, .files) + * {
   margin-top: 8px;
 }
 
@@ -137,12 +174,19 @@ main {
   flex: none;
 }
 
-#attached img {
+#attached :is(img, video) {
   display: block;
   width: 64px;
   height: 64px;
   border-radius: 12px;
   object-fit: cover;
+}
+
+#attached .card {
+  width: 200px;
+  height: 64px;
+  padding-right: 30px;
+  background: var(--raised);
 }
 
 #attached button {

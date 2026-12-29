@@ -1,10 +1,17 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { Bridge } from "../bridge.ts";
 
 const bridge: Bridge = {
   state: () => ipcRenderer.invoke("state"),
   signIn: () => ipcRenderer.invoke("signIn"),
-  say: (text, pictures) => ipcRenderer.invoke("say", { text, pictures }),
+  say: (text, pictures, files) =>
+    ipcRenderer.invoke("say", {
+      text,
+      pictures,
+      // The page never gets to name a path itself.
+      files: files.map(({ file, ...measured }) => ({ path: webUtils.getPathForFile(file), name: file.name, ...measured })),
+    }),
+  looked: (id, seen) => void ipcRenderer.invoke("looked", { id, seen }),
   tellNews: () => ipcRenderer.invoke("tellNews"),
   stop: () => ipcRenderer.invoke("stop"),
   newChat: () => ipcRenderer.invoke("newChat"),
@@ -46,6 +53,7 @@ const bridge: Bridge = {
   onTodos: (listener) => void ipcRenderer.on("todos", (_, todos) => listener(todos)),
   onPressing: (listener) => void ipcRenderer.on("pressing", (_, pressing) => listener(pressing)),
   onPart: (listener) => void ipcRenderer.on("part", (_, part) => listener(part)),
+  onLook: (listener) => void ipcRenderer.on("look", (_, wanted) => listener(wanted)),
   onHush: (listener) => void ipcRenderer.on("hush", () => listener()),
 };
 
