@@ -47,6 +47,8 @@ So the sign-in is never in a container where the agent's code runs, and the app 
 
 What the agent leaves in `/work` is handed to the app: at most 300 files, 20 MB each and 50 MB together. Then both containers are deleted. A task also stops when the app closes.
 
+An agent can also ask a question, which goes to the app. While it waits, its containers stay, and so does its turn on the graphics card. After you update the app, run `Setup-Sandbox.ps1` again, so that both know the same version of this.
+
 ## The walls
 
 1. **The container.** A sub-agent is administrator inside its container, but an ordinary, powerless user outside it. The container has no Windows folders and no control over Docker, and it is deleted after the task.

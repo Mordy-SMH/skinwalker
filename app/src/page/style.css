@@ -160,6 +160,23 @@ main {
   color: #8ab8ff;
 }
 
+/* An agent's file. */
+#chat a.file {
+  padding: 1px 7px;
+  border: 1px solid #8ab8ff55;
+  border-radius: 7px;
+  text-decoration: none;
+}
+
+#chat a.file:hover {
+  background: #8ab8ff22;
+}
+
+#chat a.file code {
+  padding: 0;
+  background: none;
+}
+
 #chat code {
   padding: 1px 5px;
   border-radius: 5px;
@@ -732,12 +749,6 @@ body:has(> button[aria-expanded="true"]) > button[aria-expanded="false"] {
   white-space: nowrap;
 }
 
-.screen .report {
-  max-height: 320px;
-  overflow-y: auto;
-  white-space: pre-wrap;
-}
-
 .settings label {
   display: flex;
   gap: 10px;
@@ -764,4 +775,58 @@ body:has(> button[aria-expanded="true"]) > button[aria-expanded="false"] {
 .screen p.label {
   margin: 4px 0 8px;
   font-size: 13px;
+}
+
+/* What the character and an agent say to each other. */
+.talk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.talk .said {
+  max-width: 88%;
+  padding: 7px 13px;
+  border-radius: 16px;
+  white-space: pre-wrap;
+}
+
+.talk .said > p {
+  margin: 0 !important;
+}
+
+.talk small {
+  color: var(--quiet);
+}
+
+.talk .agent {
+  align-self: flex-start;
+  border-bottom-left-radius: 5px;
+  background: var(--back);
+}
+
+.talk .character,
+.talk .user {
+  align-self: flex-end;
+  border-bottom-right-radius: 5px;
+  background: #4a2a30;
+}
+
+.talk .user {
+  background: var(--accent);
+}
+
+.talk .user small {
+  color: inherit;
+}
+
+.talk textarea {
+  width: 100%;
+  background: var(--back);
+}
+
+#working.asking {
+  border-color: var(--accent);
+  color: var(--text);
 }

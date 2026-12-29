@@ -1,4 +1,6 @@
 // Gives Claude Code its tools, as an MCP server. Each call is passed to the hands, and nothing runs here.
+import { createHash } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { createInterface } from "node:readline";
 
@@ -24,9 +26,14 @@ const tools = [
     description: "Replace a piece of text in a file. It must match exactly, and be there only once unless everywhere is set.",
     inputSchema: object({ path, old: text("The text to replace"), new: text("The text to put there"), everywhere: { type: "boolean" } }, ["path", "old", "new"]),
   },
+  {
+    name: "ask",
+    description: "Ask the user's assistant something, and wait for the answer. The assistant may have to ask the user first, so it can take long.",
+    inputSchema: object({ question: text("Everything you need to know at once, with the choices you see and the one you would pick") }, ["question"]),
+  },
 ];
 
-function ask(tool, args) {
+function use(tool, args) {
   return new Promise((resolve, reject) => {
     const socket = connect("/run/agent/hands.sock");
     let answer = "";
@@ -44,12 +51,26 @@ function ask(tool, args) {
   });
 }
 
+/** agent-task sees the question go by, and puts the answer in this file. */
+async function answerTo(question) {
+  const file = `/tmp/answer-${createHash("sha256").update(question).digest("hex")}`;
+  for (;;) {
+    try {
+      const answer = JSON.parse(readFileSync(file, "utf8"));
+      rmSync(file);
+      return answer;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  }
+}
+
 const replies = {
   initialize: ({ protocolVersion }) => ({ protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "computer", version: "1.0.0" } }),
   ping: () => ({}),
   "tools/list": () => ({ tools }),
   "tools/call": async ({ name, arguments: args = {} }) => {
-    const answer = await ask(name, args).catch((error) => ({ ok: false, text: String(error.message) }));
+    const answer = await (name === "ask" ? answerTo(String(args.question)) : use(name, args)).catch((error) => ({ ok: false, text: String(error.message) }));
     return { content: [{ type: "text", text: String(answer.text) }], isError: !answer.ok };
   },
 };

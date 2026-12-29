@@ -48,7 +48,10 @@ function bubble(kind: "user" | "character" | "problem", text = ""): HTMLElement 
 /** A bubble for a reply, which can go on growing. */
 function replyBubble(text = ""): { element: HTMLElement; markdown: Markdown } {
   const element = bubble("character");
-  const markdown = new Markdown(element);
+  const markdown = new Markdown(element, async (link) => {
+    const problem = await skinwalker.followTaskLink(link);
+    if (problem) bubble("problem", problem);
+  });
   if (text) markdown.add(text);
   return { element, markdown };
 }

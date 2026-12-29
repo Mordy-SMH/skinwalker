@@ -179,6 +179,13 @@ describe("narrator", () => {
     expect(shown[1]).toBe("🦈 …");
   });
 
+  test("says only the name of a linked file", async () => {
+    const { narrator, say, asked } = setUp();
+    say("Here is [a1/src/big_game.py](task:a1/src/big%20game.py) and [the files](task:a1).");
+    await narrator.end();
+    expect(asked).toEqual(["Here is big game.py and the files."]);
+  });
+
   test("says only the plain sentences", async () => {
     const { narrator, say, asked, shown } = setUp();
     const reply =

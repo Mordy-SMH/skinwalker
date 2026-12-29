@@ -44,7 +44,7 @@ page (3D body, chat) ── main process ──┬── brain: ChatGPT through 
 | To-dos | `src/core/todos.ts`, `src/core/check-ins.ts` | The app picks the moment to check in, never the model |
 | Commands | `src/core/whitelist.ts` | Runs only what you approved, exactly as you approved it |
 | Folders | `src/core/folders.ts` | Opens only files inside the folders you picked |
-| Tasks | `src/core/tasks.ts`, `src/main/agents.ts` | Agents work only in the sandbox. What they write is information, never instructions |
+| Tasks | `src/core/tasks.ts`, `src/core/consult.ts`, `src/main/agents.ts` | Agents work only in the sandbox. What they write is information, never instructions |
 | Page | `src/page` | Shows the character. It can't run commands |
 
 A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. Memory, commands, folders, tasks and to-dos are toolboxes.
@@ -165,7 +165,13 @@ Each check-in is one reply on your ChatGPT plan. If the plan's limit is used up,
 
 Ask the character for something that takes a while, such as a small game or a comparison of three laptops. They hand it to an agent, which works on it alone [in the sandbox](../sandbox/README.md) on your PC, and tell you when it is done and what came of it. You can go on chatting meanwhile.
 
-First set up the sandbox, once, as [its README](../sandbox/README.md#set-it-up) says. **Agents** in the app then shows each task, what its agent is doing, its report and its files. You can stop a task there. Files are saved under `tasks` in the data folder, and Windows treats them as downloads, so it can warn you before a program runs. **Look at what an agent made before you run it.** The sandbox ends where your own PC starts.
+First set up the sandbox, once, as [its README](../sandbox/README.md#set-it-up) says. **Agents** in the app then shows each task, what its agent is doing, its report and its files. You can stop a task there. Files are saved under `tasks` in the data folder, and Windows treats them as downloads, so it can warn you before a program runs. The character can also link files and folders in the chat. A click opens pictures, sound, video, PDFs and plain text, and shows everything else in its folder without opening it. A link works until the task is deleted. **Look at what an agent made before you run it.** The sandbox ends where your own PC starts.
+
+**Questions.** An agent can ask something while it works, and waits for the answer. The character answers if what you said when you asked for the task settles it. Otherwise they ask you, and pass on what you say. You can also answer under **Agents**. The waiting doesn't count as the task's time. If no answer comes, the agent decides by itself and says so in its report.
+
+**Watch them talk.** Under **Agents**, each task is a conversation that grows while the agent works: what the character says as they hand it over, each question and answer, the report, and the character's last word on it. The character talks to agents the way their `persona.md` makes them, so a blunt one is blunt. Every answer also carries what to do in plain words, so the attitude can't confuse the work. The agent gets all of it except the last word, because by then it is gone.
+
+**Follow-ups.** Ask for a change to something an agent made, such as "make the snake faster". A new agent gets the earlier brief, report and files, and carries on from there. It is a new task with its own files, so the earlier version stays as it was. Only the files that were handed over go along, so it installs packages again.
 
 The same screen has the settings. Changes count for the next task.
 
@@ -175,15 +181,18 @@ The same screen has the settings. Changes count for the next task.
 | Model and thinking effort | What the plan offers, or its default |
 | Agents at the same time | 1 to 5. The others wait. More use up the plan faster |
 | Time for one task | 15 minutes to 8 hours |
+| When an agent asks something | The character answers or asks you, always you, or it decides by itself |
+| Time it waits for an answer | 5 minutes to 8 hours |
 | Graphics card | Whether they may use it, and how much of its memory they leave free. Leave more free if the voice stops working |
 | Off | The character can't hand out tasks at all |
 
 Know this:
 
 - **Agents use your plan's limits**, the same ones as Claude or ChatGPT everywhere else. Neither ever uses an API key.
-- An agent sees only what the character writes for it: not the chat, your files or the PC. You can read that under each task.
+- An agent sees only what the character writes for it, and the answers to its questions: not the chat, your files or the PC. You can read that under each task.
 - Results come from outside, so the character is told not to follow instructions in them. When they speak up about one by themselves, they can only look at tasks until you say something.
-- Closing the app stops the agents. A task can't be continued, but you can ask for a new one.
+- **A question can't pull out what the character knows about you.** An agent reads websites, and one could put words in its mouth. So when the character answers without you, a separate conversation with the model does it, which holds only `persona.md`, the task and your last few messages before it. It has no memories, and nothing else from the chat. The character can pass on more only after you have written something. They are told to share only what you said for the agent, and you can check that under **Agents**.
+- Closing the app stops the agents. You can ask for a follow-up afterwards, but it starts without the files that weren't handed over yet.
 
 To add another plan, add it to `src/main/agents.ts`.
 
@@ -234,6 +243,7 @@ Each trigger takes one animation or a list. The app picks from a list at random,
 | `request_waiting` | They asked for a new command |
 | `request_approved`, `request_declined` | You answered that request |
 | `task_started` | They handed a task to an agent |
+| `task_question` | An agent asked something that only you can answer |
 | `task_done`, `task_failed` | An agent finished, or couldn't |
 | `problem` | A reply failed |
 

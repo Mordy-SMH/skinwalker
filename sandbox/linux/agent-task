@@ -3,18 +3,26 @@
 
 Reads one line: a JSON object in base64 with id and brief, and if wanted gpu, model, effort, minutes and
 reserve (MiB of graphics memory to keep free). Prints a JSON object on each line:
+  {"type": "hello", "version"}      always first, so the app knows what this version can do
   {"type": "step", "text"}          what the agent is doing now
   {"type": "file", "path", "data"}  a file it made, in base64
+  {"type": "question", "id", "text"}  it asks something, and waits. The time it waits doesn't count
   {"type": "end", "ok", "text"}     its report, or what went wrong. "problem" is set to "sign-in" if that is why.
 
+More lines can come in, also in base64:
+  {"put": path, "data"}             a file to start with. "files" in the task says how many of these come
+  {"answer": id, "ok", "text"}      the answer to a question
+
 Claude does the thinking in here, unless the task says "brain": "app". Then the app has a model of its own and
-only borrows the computer. That adds one line out, and lines in, also in base64:
+only borrows the computer. That adds one line out, and two lines in:
   {"type": "ready", "tools", "prompt"}    the computer's tools, and how to work with them
   {"call": id, "name", "args"}            use one. {"type": "answer", "call", "ok", "text"} comes back
   {"done": true, "ok", "text"}            the task is over, with this report
 The task stops when standard input closes, so nothing goes on working once the app is gone.
 """
 import base64
+import hashlib
+import io
 import json
 import os
 import queue
@@ -33,8 +41,11 @@ SIGNED_OUT = re.compile(r"not logged in|/login|login expired|login reached|inval
 stopped = threading.Event()
 # The program that runs the hands. It can still be waiting for the graphics card, with no container to stop yet.
 running = []
-# What the app asks for after the task itself.
+# What the app sends after the task itself.
 orders = queue.Queue()
+# The questions without an answer, by id.
+questions = {}
+late = threading.Event()
 printing = threading.Lock()
 
 
@@ -66,6 +77,49 @@ def describe(block):
     if name == "WebFetch":
         return "Reading " + str(given.get("url", ""))
     return name
+
+
+def start_clock(minutes, over=lambda: None):
+    """Run down the time for the task. It stands still while the agent waits for an answer."""
+    def run():
+        left = minutes * 60
+        while left > 0:
+            time.sleep(1)
+            left -= not questions
+        late.set()
+        over()
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def ask_app(number, given):
+    question = str(given.get("question", ""))
+    questions[number] = question
+    tell(type="step", text="Waiting for an answer")
+    tell(type="question", id=number, text=question)
+
+
+def next_order():
+    """What the app sends next, or None once the task is stopped."""
+    while not stopped.is_set():
+        try:
+            return orders.get(timeout=1)
+        except queue.Empty:
+            pass
+
+
+def put_files(hands, count):
+    """Unpacked by the container itself, so nothing in it can point the way to anywhere else."""
+    unpack = subprocess.Popen(["docker", "exec", "--interactive", hands, "tar", "-x", "-C", "/work"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    with unpack, tarfile.open(fileobj=unpack.stdin, mode="w|") as files:
+        for _ in range(count):
+            order = next_order()
+            if order is None:
+                break
+            data = base64.b64decode(order["data"])
+            entry = tarfile.TarInfo(order["put"])
+            entry.size, entry.mtime = len(data), time.time()
+            files.addfile(entry, io.BytesIO(data))
 
 
 def hand_over(hands):
@@ -117,18 +171,21 @@ def lend(head_name, hands, hands_name, said, share, minutes):
         tell(type="ready", tools=tools, prompt=prompt.read())
     tell(type="step", text="Thinking it through")
     threading.Thread(target=answer, daemon=True).start()
-    until = time.monotonic() + minutes * 60
-    while not stopped.is_set():
-        try:
-            asked = orders.get(timeout=1)
-        except queue.Empty:
-            if time.monotonic() > until:
-                collect(hands, hands_name, said)
-                end(False, f"It wasn't done after {minutes} minutes, so it was stopped.")
+    start_clock(minutes, lambda: orders.put({"late": True}))
+    while asked := next_order():
+        if asked.get("late"):
+            collect(hands, hands_name, said)
+            end(False, f"It wasn't done after {minutes} minutes, so it was stopped.")
+        if "answer" in asked:
+            questions.pop(asked["answer"], None)
+            tell(type="answer", call=asked["answer"], ok=bool(asked.get("ok")), text=str(asked.get("text", "")))
             continue
         if asked.get("done"):
             end(bool(asked.get("ok")), (str(asked.get("text", "")) + collect(hands, hands_name, said)).strip())
         given = asked.get("args") or {}
+        if asked["name"] == "ask":
+            ask_app(asked["call"], given)
+            continue
         tell(type="step", text=describe({"name": str(asked["name"]), "input": given})[:300])
         ask(asked["call"], "tools/call", name=asked["name"], arguments=given)
 
@@ -166,6 +223,11 @@ def work(task, hands_name, head_name, share):
         if stopped.wait(0.5):
             return
 
+    if task.get("files"):
+        tell(type="step", text="Getting the earlier files")
+        put_files(hands_name, int(task["files"]))
+    if stopped.is_set():
+        return
     if task.get("brain") == "app":
         return lend(head_name, hands, hands_name, said, share, minutes)
     head = subprocess.Popen(
@@ -180,10 +242,19 @@ def work(task, hands_name, head_name, share):
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     errors = []
     threading.Thread(target=lambda: errors.extend(head.stderr), daemon=True).start()
-    late = threading.Timer(minutes * 60, lambda: docker("kill", head_name))
-    late.daemon = True
-    late.start()
-    started = time.monotonic()
+    start_clock(minutes, lambda: docker("kill", head_name))
+
+    def pass_answers():
+        while order := next_order():
+            question = questions.pop(order.get("answer"), None)
+            if question is not None:
+                # The bridge waits for this file. It is moved into place, so it is never read half written.
+                name = "/tmp/answer-" + hashlib.sha256(question.encode()).hexdigest()
+                answer = json.dumps({"ok": bool(order.get("ok")), "text": str(order.get("text", ""))})
+                subprocess.run(["docker", "exec", "--interactive", head_name, "sh", "-c", f"cat > {name}.new && mv {name}.new {name}"],
+                               input=answer, text=True, capture_output=True)
+
+    threading.Thread(target=pass_answers, daemon=True).start()
     tell(type="step", text="Thinking it through")
     try:
         head.stdin.write(task["brief"])
@@ -199,8 +270,15 @@ def work(task, hands_name, head_name, share):
             continue
         if message.get("type") == "assistant":
             for block in message["message"]["content"]:
-                if block.get("type") == "tool_use":
+                if block.get("type") == "tool_use" and block["name"].endswith("__ask"):
+                    ask_app(block["id"], block.get("input") or {})
+                elif block.get("type") == "tool_use":
                     tell(type="step", text=describe(block)[:300])
+        elif message.get("type") == "user":
+            # A question that was never really asked must not hold up the clock.
+            content = message["message"]["content"]
+            for block in content if isinstance(content, list) else []:
+                questions.pop(block.get("tool_use_id"), None)
         elif message.get("error_status") == 401:
             # Claude Code would go on trying for minutes.
             refused = True
@@ -218,12 +296,13 @@ def work(task, hands_name, head_name, share):
     report += collect(hands, hands_name, said)
     if ok:
         end(True, report.strip())
-    if not result and time.monotonic() - started >= minutes * 60 - 5:
+    if not result and late.is_set():
         end(False, f"It wasn't done after {minutes} minutes, so it was stopped.")
     end(False, (report or "".join(errors)[-1000:]).strip() or "The agent stopped without saying why.")
 
 
 def main():
+    tell(type="hello", version=2)
     task = json.loads(base64.b64decode(sys.stdin.readline()))
     if not re.fullmatch(r"[0-9a-f-]{8,40}", task["id"]):
         end(False, "That isn't a task.")

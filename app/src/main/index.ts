@@ -6,6 +6,7 @@ import type { Access, Aside, Agents, Models, Shown, ShownCharacter, State, Todos
 import { readCheckIns, type CheckIns } from "../core/check-ins.ts";
 import { Assistant } from "../core/assistant.ts";
 import { Chats } from "../core/chats.ts";
+import { consult } from "../core/consult.ts";
 import { Folders } from "../core/folders.ts";
 import { Memory } from "../core/memory.ts";
 import type { Piece } from "../core/cues.ts";
@@ -145,6 +146,21 @@ async function start(): Promise<void> {
     folder: join(data, "tasks"),
     settings: () => agentSettings,
     run: sandbox({ scripts, codex, command: process.env.SKINWALKER_AGENT_COMMAND?.split(" ") }),
+    request: () => {
+      const said = chats.open.recent(6000).filter(({ from }) => from === "user");
+      return said.slice(-3).map(({ text }) => text).join("\n\n");
+    },
+    async consult(asked) {
+      const other = new CodexBrain({ ...codex, reminder: "Call one tool, once." });
+      other.use(brain.uses.model, brain.uses.effort);
+      const late = setTimeout(() => void other.close(), 120_000);
+      try {
+        return await consult(other, character ?? { name, persona: "" }, asked);
+      } finally {
+        clearTimeout(late);
+        void other.close();
+      }
+    },
     record,
     changed() {
       window.webContents.send("agents", agents());
@@ -383,10 +399,23 @@ async function start(): Promise<void> {
   });
   handle("signInAgents", () => attempt(() => signInToClaude(scripts)));
   handle("stopTask", (id) => attempt(() => tasks.stop(String(id))));
+  handle("answerTask", (choice) => {
+    const { id, text } = choice as { id: string; text: string };
+    return attempt(() => tasks.answer(String(id), String(text)));
+  });
   handle("removeTask", (id) => attempt(() => tasks.remove(String(id))));
   handle("showTaskFiles", (id) =>
     attempt(async () => {
       const problem = await shell.openPath(tasks.folderOf(String(id)));
+      if (problem) throw new Error(problem);
+    }),
+  );
+  // A click on a link in the chat.
+  handle("followTaskLink", (link) =>
+    attempt(async () => {
+      const { path, how } = tasks.follow(String(link));
+      if (how === "show") return shell.showItemInFolder(path);
+      const problem = await shell.openPath(path);
       if (problem) throw new Error(problem);
     }),
   );

@@ -84,6 +84,25 @@
             <option value="480">8 hours</option>
           </select>
         </label>
+        <label>
+          <span>When an agent asks something</span>
+          <select name="questions">
+            <option value="character" data-answers>Your character answers, or asks you</option>
+            <option value="user">Always ask me</option>
+            <option value="nobody">Let it decide by itself</option>
+          </select>
+        </label>
+        <label>
+          <span>Time it waits for an answer, at most</span>
+          <select name="wait">
+            <option value="5">5 minutes</option>
+            <option value="15">15 minutes</option>
+            <option value="30">30 minutes</option>
+            <option value="60">1 hour</option>
+            <option value="240">4 hours</option>
+            <option value="480">8 hours</option>
+          </select>
+        </label>
         <label><input type="checkbox" name="gpu" /> <span>They may use the graphics card, one at a time</span></label>
         <label>
           <span>Graphics memory they leave free</span>

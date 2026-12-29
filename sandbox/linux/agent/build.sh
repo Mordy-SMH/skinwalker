@@ -28,5 +28,5 @@ docker run --name make-head --network agents "$node" sh -ec "
     mkdir -p /opt/agent /empty"
 for file in bridge.mjs prompt.md mcp.json; do docker cp "$file" make-head:/opt/agent/; done
 docker commit --change 'WORKDIR /empty' --change 'CMD ["claude", "--version"]' \
-    --change 'ENV CLAUDE_CONFIG_DIR=/login DISABLE_AUTOUPDATER=1 MCP_TOOL_TIMEOUT=2000000' make-head ellen-head >/dev/null
+    --change 'ENV CLAUDE_CONFIG_DIR=/login DISABLE_AUTOUPDATER=1 MCP_TOOL_TIMEOUT=40000000' make-head ellen-head >/dev/null
 echo AGENT-BUILT

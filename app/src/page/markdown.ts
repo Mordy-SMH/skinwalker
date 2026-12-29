@@ -45,7 +45,18 @@ export class Markdown {
   private growing = false;
   private shown: { raw: string; node: Node }[] = [];
 
-  constructor(private readonly element: HTMLElement) {}
+  constructor(
+    private readonly element: HTMLElement,
+    /** Called with the link to an agent's file that was clicked. */
+    follow: (link: string) => void,
+  ) {
+    element.addEventListener("click", (event) => {
+      const link = (event.target as Element).closest("a.file");
+      if (!link) return;
+      event.preventDefault();
+      follow(link.getAttribute("href")!);
+    });
+  }
 
   get empty(): boolean {
     return !this.text;
@@ -166,12 +177,25 @@ function withEntities(text: string): string {
   });
 }
 
-/** The main process opens it in the browser. The title shows where it really goes. */
+/** The main process opens it. The title shows where it really goes. */
 function linkOf(href: string, inside: Node[]): Node {
+  if (/^task:./i.test(href)) {
+    const link = make("a", ...inside);
+    Object.assign(link, { href, className: "file", title: readable(href.replace(/^task:[^/]*\/?/i, "")) || "All files of this task" });
+    return link;
+  }
   if (!/^https?:\/\//i.test(href) || !URL.canParse(href)) return make("span", ...inside);
   const link = make("a", ...inside);
   Object.assign(link, { href, title: href, target: "_blank", rel: "noreferrer" });
   return link;
+}
+
+function readable(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }
 
 function tableOf({ header, rows }: Tokens.Table): Node {
