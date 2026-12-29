@@ -301,6 +301,15 @@ async function start(): Promise<void> {
       if (problem) throw new Error(problem);
     }),
   );
+  // A click on a link in the chat.
+  handle("followTaskLink", (link) =>
+    attempt(async () => {
+      const { path, how } = tasks.follow(String(link));
+      if (how === "show") return shell.showItemInFolder(path);
+      const problem = await shell.openPath(path);
+      if (problem) throw new Error(problem);
+    }),
+  );
   /** Pick what the user chose if it is still offered, and the plan's default otherwise. */
   const models = async (): Promise<Models | null> => {
     const list = await brain.models().catch(() => []);

@@ -99,7 +99,7 @@ export interface Bridge {
   agents(): Promise<Agents>;
   /** Used for every task that starts from now on. */
   useAgents(settings: AgentSettings): Promise<Agents>;
-  // These four resolve to an error message or null.
+  // These five resolve to an error message or null.
   /** Opens a window outside the app, where Claude Code signs in by itself. */
   signInAgents(): Promise<string | null>;
   stopTask(id: string): Promise<string | null>;
@@ -107,6 +107,8 @@ export interface Bridge {
   removeTask(id: string): Promise<string | null>;
   /** Opens the folder. */
   showTaskFiles(id: string): Promise<string | null>;
+  /** Follows a "task:" link from the chat. Opens the file, or shows it in its folder if it could run. */
+  followTaskLink(link: string): Promise<string | null>;
   onVoice(listener: (voice: VoiceStatus) => void): void;
   onMicrophone(listener: (microphone: EarsStatus) => void): void;
   onHeard(listener: (heard: Heard) => void): void;

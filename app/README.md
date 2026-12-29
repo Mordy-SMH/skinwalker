@@ -143,7 +143,7 @@ Requests, runs, file access, tasks and refusals are written to `access-log.jsonl
 
 Ask the character for something that takes a while, such as a small game or a comparison of three laptops. They hand it to an agent, which works on it alone [in the sandbox](../sandbox/README.md) on your PC, and tell you when it is done and what came of it. You can go on chatting meanwhile.
 
-First set up the sandbox, once, as [its README](../sandbox/README.md#set-it-up) says. **Agents** in the app then shows each task, what its agent is doing, its report and its files. You can stop a task there. Files are saved under `tasks` in the data folder, and Windows treats them as downloads, so it can warn you before a program runs. **Look at what an agent made before you run it.** The sandbox ends where your own PC starts.
+First set up the sandbox, once, as [its README](../sandbox/README.md#set-it-up) says. **Agents** in the app then shows each task, what its agent is doing, its report and its files. You can stop a task there. Files are saved under `tasks` in the data folder, and Windows treats them as downloads, so it can warn you before a program runs. The character can also link files and folders in the chat. A click opens pictures, sound, video, PDFs and plain text, and shows everything else in its folder without opening it. A link works until the task is deleted. **Look at what an agent made before you run it.** The sandbox ends where your own PC starts.
 
 The same screen has the settings. Changes count for the next task.
 

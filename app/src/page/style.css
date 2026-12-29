@@ -160,6 +160,23 @@ main {
   color: #8ab8ff;
 }
 
+/* An agent's file. */
+#chat a.file {
+  padding: 1px 7px;
+  border: 1px solid #8ab8ff55;
+  border-radius: 7px;
+  text-decoration: none;
+}
+
+#chat a.file:hover {
+  background: #8ab8ff22;
+}
+
+#chat a.file code {
+  padding: 0;
+  background: none;
+}
+
 #chat code {
   padding: 1px 5px;
   border-radius: 5px;
