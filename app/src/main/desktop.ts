@@ -15,6 +15,8 @@ interface Options {
   openChat(): void;
   hasVoice(): boolean;
   useVoice(on: boolean): void;
+  isListening(): boolean;
+  useMicrophone(on: boolean): void;
 }
 
 /**
@@ -161,6 +163,12 @@ export class Desktop {
       { label: "Open chat", click: this.options.openChat },
       { label: "Show on the desktop", type: "checkbox", checked: this.wanted, click: () => this.show(!this.wanted) },
       { label: "Voice", type: "checkbox", checked: this.options.hasVoice(), click: ({ checked }) => this.options.useVoice(checked) },
+      {
+        label: "Microphone",
+        type: "checkbox",
+        checked: this.options.isListening(),
+        click: ({ checked }) => this.options.useMicrophone(checked),
+      },
       { label: "Size", submenu: (Object.keys(SIZES) as Size[]).map((name) => size(labels[name], name)) },
       { type: "separator" },
       { label: "Quit", click: () => app.quit() },

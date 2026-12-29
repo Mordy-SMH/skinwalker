@@ -12,7 +12,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@openai/codex": "0.180.0"
+    "@openai/codex": "0.180.0",
+    "sherpa-onnx-node": "2.0.4"
   },
   "devDependencies": {
     "@pixiv/three-vrm": "^3.7.0",

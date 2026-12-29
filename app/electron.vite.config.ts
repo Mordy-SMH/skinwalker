@@ -4,7 +4,7 @@ import { defineConfig } from "electron-vite";
 const at = (path: string) => resolve(import.meta.dirname, path);
 
 export default defineConfig({
-  main: { build: { outDir: "dist/main", lib: { entry: at("src/main/index.ts") } } },
+  main: { build: { outDir: "dist/main", lib: { entry: [at("src/main/index.ts"), at("src/main/listen.ts")] } } },
   preload: {
     build: {
       outDir: "dist/preload",

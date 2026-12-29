@@ -4,7 +4,7 @@ A personal AI assistant for Windows. The main agent, Ellen, lives on your PC as 
 
 | Folder | What it is |
 | --- | --- |
-| [app](app/README.md) | Ellen herself: a Windows app with chat, memory and her 3D body |
+| [app](app/README.md) | Ellen herself: a Windows app with chat, a microphone, memory and her 3D body |
 | [character-renderer](character-renderer/README.md) | Draws and animates a character |
 | [voice](voice/README.md) | Lets a character speak. Optional |
 | [sandbox](sandbox/README.md) | Where sub-agents will run. Not connected yet, and Ellen doesn't need it |

@@ -4,6 +4,7 @@ import { requestMoment } from "../core/animations.ts";
 import { showAccess } from "./access.ts";
 import { showChats } from "./chats.ts";
 import { showLimits } from "./limits.ts";
+import { Microphone } from "./microphone.ts";
 import { showModels } from "./models.ts";
 import { Body, type Activity } from "./body.ts";
 import { voiceOf } from "./sound.ts";
@@ -21,7 +22,7 @@ const { skinwalker } = window;
 const chat = $("#chat");
 const form = $<HTMLFormElement>("#say");
 const input = $<HTMLTextAreaElement>("#say textarea");
-const send = $<HTMLButtonElement>("#say button");
+const send = $<HTMLButtonElement>("#say [type=submit]");
 const signIn = $("#sign-in");
 
 const view = new CharacterView($("#stage"), { framing: "standing" });
@@ -61,6 +62,7 @@ skinwalker.onHush(() => speech.finish());
 document.addEventListener("visibilitychange", () => speech.carryOn());
 
 let waiting = false;
+let microphone: Microphone | null = null;
 let saying: Promise<unknown> = Promise.resolve();
 let typedAt = -Infinity;
 let talkedAt = -Infinity;
@@ -71,7 +73,8 @@ function activity(now: number): Activity {
   // Words can arrive in bursts. A short gap isn't a pause to think.
   if (now - talkedAt < 700) return "talking";
   if (waiting) return "thinking";
-  return input.value && now - typedAt < 5000 ? "typing" : "idle";
+  // Talking to the character is another way to write.
+  return microphone?.hearing || (input.value && now - typedAt < 5000) ? "typing" : "idle";
 }
 
 /** Whether the button stops the character, instead of sending a message. */
@@ -95,13 +98,14 @@ requestAnimationFrame(function frame(now) {
   followReply(now);
   speech.update(seconds);
   body?.update(activity(now), seconds);
+  microphone?.update();
   const label = canStop() ? "Stop" : "Send";
   if (send.textContent !== label) send.textContent = label;
   last = now;
   requestAnimationFrame(frame);
 });
 
-form.onsubmit = async (event) => {
+form.onsubmit = (event) => {
   event.preventDefault();
   if (canStop()) {
     // Cut short, so there is no end of a reply to notice.
@@ -112,6 +116,11 @@ form.onsubmit = async (event) => {
   const text = input.value.trim();
   if (!text) return;
   input.value = "";
+  void say(text);
+};
+
+/** Send a message and see the reply through. */
+async function say(text: string): Promise<void> {
   speech.finish();
   bubble("user", text);
   line = bubble("character");
@@ -133,7 +142,8 @@ form.onsubmit = async (event) => {
     bubble("problem", problem);
     body?.moment("problem");
   }
-};
+}
+
 /** Carry out a change to the chats, and put the open chat on screen if it is another one now. */
 async function change(work: Promise<Shown>): Promise<void> {
   const { problem, history } = await work;
@@ -191,6 +201,16 @@ if (state.character) {
   form.hidden = !state.signedIn;
   if (state.signedIn) signedIn();
   showChats(state.chats, change);
+  microphone = new Microphone(state.microphone, {
+    name: state.character.name,
+    busy: () => waiting || speech.audible,
+    said(text) {
+      // A message that was sent in the meantime comes first.
+      if (waiting || form.hidden) input.value = `${input.value} ${text}`.trim();
+      else void say(text);
+    },
+    report: (problem) => bubble("problem", problem),
+  });
   try {
     if (await view.load(state.character.url)) {
       body = new Body(view, state.character.animations);

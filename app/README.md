@@ -23,6 +23,7 @@ You need [Node 22.12 or newer](https://nodejs.org) and a ChatGPT plan that inclu
 ```
 page (3D body, chat) ── main process ──┬── brain: ChatGPT through Codex, a separate program
                                        ├── voice: OmniVoice on your graphics card, a separate program
+                                       ├── microphone: Parakeet on your processor, a separate program
                                        ├── memory: files the app keeps
                                        ├── command whitelist ── programs and links you approved
                                        └── folder list ── files in folders you opened
@@ -33,6 +34,7 @@ page (3D body, chat) ── main process ──┬── brain: ChatGPT through 
 | Assistant | `src/core/assistant.ts` | Knows no model, character or Windows detail |
 | Brain | `src/core/brain.ts`, `src/main/codex.ts` | Returns text and asks for tools. Another model means another class with the same three methods |
 | Voice | `src/core/narrator.ts`, `src/main/voice.ts` | Gets lines and returns sound. Without it, replies are text |
+| Microphone | `src/core/listener.ts`, `src/main/ears.ts`, `src/main/listen.ts` | Gets sound and returns messages. The sound stays on the PC |
 | Memory | `src/core/memory.ts` | Facts to keep. Owned by the app, so they outlive the brain and every chat |
 | Chats | `src/core/chats.ts` | One file for each conversation |
 | Commands | `src/core/whitelist.ts` | Runs only what you approved, exactly as you approved it |
@@ -77,6 +79,21 @@ The character can say their replies out loud, with their mouth following the sou
 **Voice on** above the chat turns it off and on, and so does the menu on a right-click. Off also frees the graphics card's memory. After the app starts, the voice needs a moment to load, and replies are text until then.
 
 A reply is spoken line by line while the rest is still being written. **Stop** cuts it short, and so does sending the next message. The gestures `sigh` and `laugh` can be heard too. If the voice fails, the reply goes on as text and the chat says why. `voice.log` in the data folder has the details.
+
+## Microphone
+
+Press the microphone beside **Send** and talk in English. Pause for about a second, and what you said is sent. The microphone stays on for the whole conversation, until you press it again.
+
+The first time, the app downloads the speech model, about 660 MB. After that it works offline, and nothing needs installing.
+
+- **It also works while the chat is closed** and the character is on the desktop. A right-click on them has the same switch.
+- **They don't listen while they think or talk**, or they would hear themselves. Press **Stop** to cut them short.
+- **It is always off when the app starts.** Off also frees about 1 GB of memory.
+- **While it is on, everything it hears is sent as a message**, other people in the room included.
+
+The sound never leaves your PC and is never saved. The words become a normal chat message, so they go to OpenAI like the ones you type.
+
+[Parakeet TDT 0.6B v2](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA writes down the words (CC BY 4.0), and [Silero VAD](https://github.com/snakers4/silero-vad) notices when you talk (MIT). Both run through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) on the processor, which leaves the graphics card to the voice and the 3D body. Their files are pinned and checked in `src/main/speech-model.ts`. If the microphone fails, `microphone.log` in the data folder has the details.
 
 ## Chats
 
@@ -140,7 +157,7 @@ Each trigger takes one animation or a list. The app picks from a list at random,
 | --- | --- |
 | `idle` | Nothing is going on |
 | `quiet` | Nothing has happened for three minutes |
-| `typing` | You are writing a message, in the chat only |
+| `typing` | You are writing a message or saying one, in the chat only |
 | `thinking` | They are working on a reply |
 | `talking` | Their words are appearing |
 

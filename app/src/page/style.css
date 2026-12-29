@@ -334,6 +334,36 @@ button:disabled {
   background: var(--raised);
 }
 
+#microphone {
+  flex: none;
+  padding: 10px;
+  border-color: transparent;
+}
+
+#microphone svg {
+  display: block;
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+#microphone[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+#microphone.hearing {
+  background: var(--accent);
+}
+
+#listening {
+  margin: 4px calc(var(--edge) + 8px) 0;
+  color: var(--quiet);
+  font-size: 13px;
+}
+
 #waiting {
   margin: 4px var(--edge);
   border-color: var(--accent);
