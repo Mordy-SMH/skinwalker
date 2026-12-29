@@ -574,7 +574,8 @@ button:disabled {
 }
 
 #waiting,
-#working {
+#working,
+#next-todo {
   margin: 4px var(--edge);
   border-color: var(--accent);
   background: var(--raised);
@@ -593,7 +594,8 @@ textarea:focus-visible,
 }
 
 #show-access,
-#show-agents {
+#show-agents,
+#show-todos {
   position: absolute;
   top: 12px;
   right: 12px;
@@ -608,22 +610,78 @@ textarea:focus-visible,
   right: 104px;
 }
 
+/* Under the others, because beside them it would cover the chat's own buttons. */
+#show-todos {
+  top: 48px;
+}
+
 #show-agents[aria-expanded="true"] {
   right: 12px;
 }
 
-#show-access[aria-expanded="true"] ~ #show-agents,
-body:has(#show-agents[aria-expanded="true"]) #show-access {
+#show-todos[aria-expanded="true"] {
+  top: 12px;
+}
+
+body:has(> button[aria-expanded="true"]) > button[aria-expanded="false"] {
   display: none;
 }
 
-#working {
+#working,
+#next-todo {
   overflow: hidden;
   border-color: transparent;
   color: var(--quiet);
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.todo-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.todo-form input,
+.todo-form select,
+.settings input[type="time"] {
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid #ffffff2e;
+  border-radius: 12px;
+  background: var(--back);
+  color: var(--text);
+  font: inherit;
+}
+
+.todo-form [name="title"] {
+  flex: 1 1 100%;
+}
+
+.todo-form [name="due"] {
+  flex: 1;
+}
+
+.todo-form .buttons {
+  margin-top: 0;
+}
+
+.screen section .warning {
+  margin: 8px 0 0;
+}
+
+.screen article[data-state="over"] {
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+#next-todo.over {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.settings input[type="time"] {
+  padding: 3px 10px;
 }
 
 /* Covers everything while it is open. */
@@ -691,24 +749,24 @@ body:has(#show-agents[aria-expanded="true"]) #show-access {
   white-space: nowrap;
 }
 
-#agent-settings label {
+.settings label {
   display: flex;
   gap: 10px;
   align-items: center;
   min-height: 38px;
 }
 
-#agent-settings label > span {
+.settings label > span {
   flex: 1;
 }
 
-#agent-settings select {
+.settings select {
   flex: 0 1 220px;
   background: var(--raised);
   color: var(--text);
 }
 
-#agent-settings input {
+.settings input[type="checkbox"] {
   width: 18px;
   height: 18px;
   accent-color: var(--accent);

@@ -13,6 +13,7 @@ import { Body, type Activity } from "./body.ts";
 import { voiceOf } from "./sound.ts";
 import { Markdown, showTyped } from "./markdown.ts";
 import { Speech } from "./speech.ts";
+import { showTodos } from "./todos.ts";
 import { showVoice } from "./voice.ts";
 
 declare global {
@@ -160,15 +161,18 @@ function say(text: string): Promise<void> {
   return listen(skinwalker.say(text));
 }
 
-/** Whether an agent finished something that the character hasn't told about. */
-let untold = false;
-// Wait for a quiet moment, rather than talk over someone.
-setInterval(() => {
+/** Whether something came up that the character should speak up about. */
+let pressing = false;
+/** Wait for a quiet moment, rather than talk over someone. */
+function speakUp(): void {
+  // Nothing is drawn while the page is hidden, so the end of a reply went by unnoticed.
+  if (document.hidden && !waiting && !speech.talking) reply = "none";
   const quiet = !waiting && !speech.talking && !speech.audible && reply === "none" && !input.value.trim() && !microphone?.hearing;
-  if (!untold || !quiet || form.hidden) return;
-  untold = false;
+  if (!pressing || !quiet || form.hidden) return;
+  pressing = false;
   void listen(skinwalker.tellNews());
-}, 1000);
+}
+setInterval(speakUp, 1000);
 
 async function listen(answer: Promise<string | null>): Promise<void> {
   line = replyBubble();
@@ -244,12 +248,18 @@ skinwalker.onAccess((changed) => {
 });
 showAgents(state.agents, state.character?.name ?? "The assistant");
 let { tasks } = state.agents;
-({ untold } = state.agents);
 skinwalker.onAgents((agents) => {
   const moment = taskMoment(tasks, agents.tasks);
-  ({ tasks, untold } = agents);
+  ({ tasks } = agents);
   if (moment) body?.moment(moment);
 });
+showTodos(state.todos, state.character?.name ?? "The assistant", (moment) => body?.moment(moment));
+skinwalker.onPressing((now) => {
+  pressing = now;
+  // A hidden page's timers can be a minute late.
+  speakUp();
+});
+({ pressing } = state);
 showHistory(state.history);
 for (const problem of state.problems) bubble("problem", problem);
 if (state.character) {

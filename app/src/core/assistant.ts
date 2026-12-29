@@ -52,6 +52,11 @@ export class Assistant {
     return this.start(text, show);
   }
 
+  /** Whether something came up that the character should speak up about. Any toolbox can cause that. */
+  get pressing(): boolean {
+    return this.toolboxes.some((box) => box.pressing?.());
+  }
+
   /** Have the character speak up about news, without a message from the user. */
   tellNews(show: (piece: Piece) => void): Promise<void> {
     return this.start(null, show);
@@ -95,7 +100,7 @@ export class Assistant {
       });
       const news = this.toolboxes.flatMap((box) => box.news?.() ?? []).map((one) => `<app>${one}</app>\n`);
       if (text === null && !news.length) return;
-      const message = text ?? "<app>The user hasn't said anything. Tell them this news in your own words.</app>";
+      const message = text ?? "<app>The user hasn't said anything. Speak up about this in your own words.</app>";
       await this.brain.reply(`<now>${this.now().toString()}</now>\n${news.join("")}${message}`, (chunk) => cues.push(chunk));
       cues.end();
     } catch (error) {

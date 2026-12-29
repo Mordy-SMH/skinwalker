@@ -18,10 +18,67 @@
         cursor: pointer;
         user-select: none;
       }
+
+      /* Words that need reading without the chat. Low enough to leave the face free. */
+      #aside {
+        position: absolute;
+        inset: auto 4px 4px;
+        max-height: 60%;
+        padding: 9px 12px;
+        overflow-y: auto;
+        scrollbar-width: none;
+        border: 1px solid #ffffff2e;
+        border-radius: 14px;
+        background: #15161bf0;
+        color: #ecedf1;
+        font: 14px/1.4 "Segoe UI", system-ui, sans-serif;
+        overflow-wrap: anywhere;
+      }
+
+      #aside[hidden],
+      #aside [hidden] {
+        display: none;
+      }
+
+      #aside p {
+        margin: 0;
+      }
+
+      #aside div {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+      }
+
+      #aside button {
+        padding: 4px 11px;
+        border: 1px solid #ffffff2e;
+        border-radius: 14px;
+        background: #2a2d37;
+        color: inherit;
+        font: inherit;
+        font-size: 13px;
+        cursor: pointer;
+      }
+
+      #aside #done {
+        border-color: transparent;
+        background: #d93d43;
+        color: #fff;
+      }
     </style>
   </head>
   <body>
     <div id="stage"></div>
+    <section id="aside" role="status" hidden>
+      <p></p>
+      <div>
+        <button id="done" type="button">Done</button>
+        <button id="later" type="button">In 10 minutes</button>
+        <button id="close" type="button">Close</button>
+      </div>
+    </section>
     <script type="module" src="./desktop.ts"></script>
   </body>
 </html>

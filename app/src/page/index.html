@@ -26,6 +26,7 @@
     <div id="stage" aria-hidden="true"></div>
     <button id="show-access" type="button" inert aria-expanded="false" aria-controls="access">Access</button>
     <button id="show-agents" type="button" inert aria-expanded="false" aria-controls="agents">Agents</button>
+    <button id="show-todos" type="button" inert aria-expanded="false" aria-controls="todos">To-do</button>
     <main inert>
       <div id="chat-bar" hidden>
         <button id="show-chats" type="button" title="Your chats" aria-expanded="false" aria-controls="chats"></button>
@@ -34,6 +35,7 @@
       </div>
       <section id="chats" aria-label="Your chats" hidden></section>
       <div id="chat" role="log" aria-live="polite"></div>
+      <button id="next-todo" type="button" hidden></button>
       <button id="waiting" type="button" hidden></button>
       <button id="working" type="button" hidden></button>
       <section id="sign-in" hidden>
@@ -61,7 +63,7 @@
       <h2>Tasks</h2>
       <div id="tasks"></div>
       <h2>Settings</h2>
-      <form id="agent-settings">
+      <form id="agent-settings" class="settings">
         <label><input type="checkbox" name="on" /> <span>Let <span data-name></span> hand tasks to agents</span></label>
         <label><span>Whose plan they use</span><select name="provider"></select></label>
         <p id="provider-about" class="label"></p>
@@ -117,6 +119,52 @@
       </form>
       <section id="claude-sign-in">
         <p class="label">Agents need their own sign-in to Claude, once. A window opens where Claude Code asks for it. The app never sees it.</p>
+      </section>
+    </section>
+    <section id="todos" class="screen" aria-label="To-do" hidden>
+      <h2>Add something</h2>
+      <section id="new-todo"></section>
+      <h2>To do</h2>
+      <div id="open-todos"></div>
+      <details id="done-todos" hidden>
+        <summary></summary>
+        <div></div>
+      </details>
+      <h2>Check-ins</h2>
+      <section id="pause"></section>
+      <form id="check-ins" class="settings">
+        <label><input type="checkbox" name="on" /> <span>Let <span data-name></span> remind me and ask whether things are done</span></label>
+        <label>
+          <span>Ask again after</span>
+          <select name="again">
+            <option value="10">10 minutes</option>
+            <option value="15">15 minutes</option>
+            <option value="30">30 minutes</option>
+            <option value="60">1 hour</option>
+            <option value="120">2 hours</option>
+          </select>
+        </label>
+        <label>
+          <span>Ask about something without a time after</span>
+          <select name="first">
+            <option value="1">1 hour</option>
+            <option value="3">3 hours</option>
+            <option value="6">6 hours</option>
+            <option value="24">1 day</option>
+          </select>
+        </label>
+        <label><span>Quiet from</span><input type="time" name="quietFrom" required /></label>
+        <label><span>Quiet until</span><input type="time" name="quietTo" required /></label>
+        <p class="label">
+          Each time, the wait for the next question about the same thing doubles, up to a day. You are left alone while you are away from the PC.
+          A time you chose yourself counts in quiet hours too. Every check-in uses a little of your ChatGPT plan.
+        </p>
+      </form>
+      <h2>Try it</h2>
+      <section id="try-check-in">
+        <p class="label">
+          Asks about everything on the list, whatever the settings say. To see it on the desktop, take the 10 seconds and switch to another window.
+        </p>
       </section>
     </section>
     <section id="access" class="screen" aria-label="Access" hidden>

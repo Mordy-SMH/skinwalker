@@ -29,7 +29,8 @@ page (3D body, chat) ── main process ──┬── brain: ChatGPT through 
                                        ├── memory: files the app keeps
                                        ├── command whitelist ── programs and links you approved
                                        ├── folder list ── files in folders you opened
-                                       └── tasks ── agents in the sandbox, a separate Windows account
+                                       ├── tasks ── agents in the sandbox, a separate Windows account
+                                       └── to-dos ── your list, and when to ask about it
 ```
 
 | Part | Where | Rule it keeps |
@@ -40,12 +41,17 @@ page (3D body, chat) ── main process ──┬── brain: ChatGPT through 
 | Microphone | `src/core/listener.ts`, `src/main/ears.ts`, `src/main/listen.ts` | Gets sound and returns messages. The sound stays on the PC |
 | Memory | `src/core/memory.ts` | Facts to keep. Owned by the app, so they outlive the brain and every chat |
 | Chats | `src/core/chats.ts` | One file for each conversation |
+| To-dos | `src/core/todos.ts`, `src/core/check-ins.ts` | The app picks the moment to check in, never the model |
 | Commands | `src/core/whitelist.ts` | Runs only what you approved, exactly as you approved it |
 | Folders | `src/core/folders.ts` | Opens only files inside the folders you picked |
 | Tasks | `src/core/tasks.ts`, `src/core/consult.ts`, `src/main/agents.ts` | Agents work only in the sandbox. What they write is information, never instructions |
 | Page | `src/page` | Shows the character. It can't run commands |
 
-A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. Memory, commands, folders and tasks are toolboxes.
+A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. Memory, commands, folders, tasks and to-dos are toolboxes.
+
+### Making the character speak up
+
+A toolbox can make the character talk without a message from you. It returns what happened from `news()`, and returns true from `pressing()` while that shouldn't wait for your next message. The app looks every five seconds, waits until nobody is typing or talking, and has the character put the news in their own words. Until you say something, they can use only tools marked `unasked`. Finished tasks and check-ins both work this way, and a new trigger needs nothing else.
 
 ### Why Codex can't run commands
 
@@ -139,6 +145,22 @@ Know this before you add anything:
 
 Requests, runs, file access, tasks and refusals are written to `access-log.jsonl`.
 
+## To-do list and check-ins
+
+Press **To-do**, or tell the character what you have to do. You both see and change the same list. A to-do can have a time, and one with a time can repeat every day, Monday to Friday or every week.
+
+The character speaks up when something is due, and asks again until it is done. When the chat isn't the window you are using, their words appear beside them on the desktop, with **Done** and **In 10 minutes**. A click on the words opens the chat. The voice says them too, if it is on.
+
+- **With a time:** the first reminder comes at that time. **Without one:** after 3 hours.
+- **The next ones** come after 30 minutes, then 1 hour, 2 hours and so on, up to a day. Questions about several things come together, at least 30 minutes apart. A time you chose is always kept.
+- **Quiet hours** are 23:00 to 8:00. Only a time you chose inside them still counts, once.
+- **While you are away** (10 minutes without mouse or keyboard, or a locked PC) nothing is asked. It comes when you are back. A long film counts as away too.
+- **To be left alone,** press **Pause** there, right-click the character, or tell them.
+
+You can change these times under **To-do**, or turn check-ins off. **Try it** at the bottom starts one right away, or after 10 seconds so that you can switch to another window first.
+
+Each check-in is one reply on your ChatGPT plan. If the plan's limit is used up, the app shows the reminder without the character. The app has to be running: what came due while it was closed is asked about after it starts. The to-dos go to OpenAI with the chat, and are shared by all characters.
+
 ## Agents
 
 Ask the character for something that takes a while, such as a small game or a comparison of three laptops. They hand it to an agent, which works on it alone [in the sandbox](../sandbox/README.md) on your PC, and tell you when it is done and what came of it. You can go on chatting meanwhile.
@@ -176,9 +198,9 @@ To add another plan, add it to `src/main/agents.ts`.
 
 ## Your data
 
-Press **Alt** to show the menu. **Skinwalker > Open data folder** shows everything the app keeps: both access lists and the log, chats and remembered facts for each character, tasks and their files, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
+Press **Alt** to show the menu. **Skinwalker > Open data folder** shows everything the app keeps: both access lists and the log, chats and remembered facts for each character, your to-dos, tasks and their files, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
 
-An optional `settings.json` there can set `charactersFolder`. It also holds your choice of character, model and effort, the settings for agents, and where the character stands on the desktop.
+An optional `settings.json` there can set `charactersFolder`. It also holds your choice of character, model and effort, the settings for agents and check-ins, and where the character stands on the desktop.
 
 ## Characters
 
@@ -216,6 +238,8 @@ Each trigger takes one animation or a list. The app picks from a list at random,
 | `message_sent` | You sent a message |
 | `reply_started`, `reply_finished` | Their first and last words appeared |
 | `touched` | You clicked them. `touched:head` is for one of the profile's `regions`, and comes before `touched` |
+| `check_in` | They asked about your to-dos |
+| `todo_done` | A to-do was done |
 | `request_waiting` | They asked for a new command |
 | `request_approved`, `request_declined` | You answered that request |
 | `task_started` | They handed a task to an agent |

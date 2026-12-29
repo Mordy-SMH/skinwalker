@@ -1,8 +1,9 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, shell, type MediaAccessPermissionRequest } from "electron";
-import type { Access, Agents, Models, Shown, ShownCharacter, State } from "../bridge.ts";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, powerMonitor, screen, shell, type MediaAccessPermissionRequest } from "electron";
+import type { Access, Aside, Agents, Models, Shown, ShownCharacter, State, Todos as ShownTodos } from "../bridge.ts";
+import { readCheckIns, type CheckIns } from "../core/check-ins.ts";
 import { Assistant } from "../core/assistant.ts";
 import { Chats } from "../core/chats.ts";
 import { consult } from "../core/consult.ts";
@@ -13,6 +14,7 @@ import { Narrator, type Part } from "../core/narrator.ts";
 import { save } from "../core/save.ts";
 import type { Spot } from "../core/spot.ts";
 import { readSettings as readAgentSettings, Tasks, type AgentSettings } from "../core/tasks.ts";
+import { Todos, type TodoChange } from "../core/todos.ts";
 import { Whitelist } from "../core/whitelist.ts";
 import { carryOut } from "./actions.ts";
 import { CHATGPT, CLAUDE, sandbox, saveFromOutside, signInToClaude, type Provider } from "./agents.ts";
@@ -33,11 +35,16 @@ interface Settings {
   /** False once the user has turned it off. */
   voice?: boolean;
   agents?: Partial<AgentSettings>;
+  checkIns?: Partial<CheckIns>;
 }
 
 const PAGE = "app://skinwalker";
 /** Characters of a chat the page shows. */
 const SHOWN = 200_000;
+/** Seconds without the mouse or keyboard after which the user has walked away. */
+const AWAY = 600;
+/** How often to look whether it is time to check in, in milliseconds. */
+const LOOK_EVERY = 5000;
 
 // Tests point this at an empty folder.
 if (process.env.SKINWALKER_DATA) app.setPath("userData", resolve(process.env.SKINWALKER_DATA));
@@ -78,7 +85,10 @@ async function start(): Promise<void> {
     window.focus();
   };
   app.on("second-instance", openChat);
-  window.on("focus", () => desktop?.goToChat(true));
+  window.on("focus", () => {
+    window.flashFrame(false);
+    desktop?.goToChat(true);
+  });
   window.on("blur", () => desktop?.goToChat(false));
   window.on("hide", () => desktop?.goToChat(false));
   let quitting = false;
@@ -131,7 +141,7 @@ async function start(): Promise<void> {
   let agentSettings = readAgentSettings(settings.agents);
   /** What ChatGPT's plan offers, once Codex has said so. */
   let chatgpt: Provider = { ...CHATGPT, models: [] };
-  const agents = (): Agents => ({ tasks: tasks.show(), untold: tasks.untold, settings: agentSettings, providers: [CLAUDE, chatgpt] });
+  const agents = (): Agents => ({ tasks: tasks.show(), settings: agentSettings, providers: [CLAUDE, chatgpt] });
   const tasks: Tasks = new Tasks({
     folder: join(data, "tasks"),
     settings: () => agentSettings,
@@ -152,16 +162,42 @@ async function start(): Promise<void> {
       }
     },
     record,
-    changed: () => window.webContents.send("agents", agents()),
+    changed() {
+      window.webContents.send("agents", agents());
+      look();
+    },
     write: saveFromOutside,
   });
   if (tasks.problem) problems.push(tasks.problem);
   app.on("will-quit", () => tasks.close());
 
+  let checkIns = readCheckIns(settings.checkIns);
+  const shownTodos = (): ShownTodos => ({ ...todos.show(), settings: checkIns });
+  const todosChanged = () => {
+    window.webContents.send("todos", shownTodos());
+    desktop?.refreshMenu();
+    look();
+  };
+  const todos: Todos = new Todos({
+    file: join(data, "todos.json"),
+    settings: () => checkIns,
+    present: () => !["idle", "locked"].includes(powerMonitor.getSystemIdleState(AWAY)),
+    changed: todosChanged,
+  });
+  if (todos.problem) problems.push(todos.problem);
+
   const kept = join(data, "memory", chosen ?? "nobody");
   const memory = new Memory(kept);
   const chats: Chats = new Chats(kept, () => window.webContents.send("chats", chats.list()));
-  const assistant = character && new Assistant(brain, memory, chats, character, [whitelist, folders, tasks]);
+  const assistant = character && new Assistant(brain, memory, chats, character, [whitelist, folders, tasks, todos]);
+  let pressing = false;
+  /** Tell the chat when there is something to speak up about. It picks a quiet moment. */
+  const look = () => {
+    const now = !!assistant?.pressing;
+    if (now !== pressing) window.webContents.send("pressing", (pressing = now));
+  };
+  const looking = setInterval(look, LOOK_EVERY);
+  window.on("closed", () => clearInterval(looking));
 
   const voice = new Voice({
     folder: join(app.getAppPath(), "../voice"),
@@ -232,6 +268,8 @@ async function start(): Promise<void> {
       signedIn,
       access: access(),
       agents: agents(),
+      todos: shownTodos(),
+      pressing: !!assistant?.pressing,
       voice: voice.status,
       microphone: ears.status,
       chats: chats.list(),
@@ -250,9 +288,60 @@ async function start(): Promise<void> {
   };
   handle("say", (text) => {
     if (!assistant || typeof text !== "string" || !text.trim()) return "There is nobody to talk to.";
-    return answer((show) => assistant.say(text.trim(), show));
+    return answer((show) => {
+      desktop?.send("aside", null);
+      return assistant.say(text.trim(), show);
+    });
   });
-  handle("tellNews", () => (assistant && tasks.untold ? answer((show) => assistant.tellNews(show)) : null));
+  /** The to-dos that the character asked about last. */
+  let askedAbout: string[] = [];
+  handle("tellNews", async () => {
+    if (!assistant?.pressing) return null;
+    const { ready } = todos;
+    askedAbout = ready.map(({ id }) => id);
+    const problem = await answer((show) => {
+      const aside: Aside | null = window.isFocused() ? null : { todos: ready.length };
+      desktop?.send("aside", aside);
+      if (aside) window.flashFrame(true);
+      return assistant.tellNews(show);
+    });
+    if (!problem || !ready.length) return problem;
+    // Without the brain, such as when the plan's limit is reached, the reminder still has to arrive. Taking the news counts it as asked.
+    todos.news();
+    const reminder = `To do: ${ready.map(({ title }) => title).join(", ")}.`;
+    desktop?.send("part", { type: "text", text: reminder } satisfies Part);
+    return `${reminder}\n${name} couldn't say it: ${problem}`;
+  });
+  handle("addTodo", (todo) => attempt(() => todos.add(todo as TodoChange)));
+  handle("changeTodo", (choice) => {
+    const { id, todo } = choice as { id: string; todo: TodoChange };
+    return attempt(() => todos.change(String(id), todo));
+  });
+  handle("finishTodo", (choice) => {
+    const { id, done } = choice as { id: string; done: boolean };
+    return attempt(() => todos.finish(String(id), done === true));
+  });
+  handle("removeTodo", (id) => attempt(() => todos.remove(String(id))));
+  handle("pauseCheckIns", (minutes) => attempt(() => todos.pause(Number(minutes))));
+  handle("useCheckIns", (choice) =>
+    attempt(() => {
+      checkIns = settings.checkIns = readCheckIns(choice);
+      save(settingsFile, settings);
+      // The character is told whether they check in when a conversation begins.
+      assistant?.refresh();
+      todosChanged();
+    }),
+  );
+  handle("tryCheckIn", (seconds) =>
+    attempt(async () => {
+      if (!assistant) throw new Error("There is nobody to check in.");
+      const wait = Math.min(Math.max(Number(seconds) || 0, 0), 60);
+      if (!wait) return todos.checkNow();
+      if (!todos.show().list.some(({ done }) => !done)) throw new Error("Put something on the list first.");
+      // The list can be empty by then.
+      setTimeout(() => void attempt(() => todos.checkNow()), wait * 1000);
+    }),
+  );
   /** Change the chats, and say what to show if that opened another one. */
   const changeChats = async (work: () => void | Promise<void>): Promise<Shown> => {
     const before = chats.open;
@@ -372,6 +461,11 @@ async function start(): Promise<void> {
       useVoice,
       isListening: () => ears.status.state !== "off",
       useMicrophone,
+      isPaused: () => todos.show().pausedUntil > Date.now(),
+      pauseCheckIns: (minutes) => todos.pause(minutes),
+      answer(answer) {
+        void attempt(() => (answer === "later" ? todos.later(askedAbout, 10) : askedAbout.length === 1 && todos.finish(askedAbout[0]!)));
+      },
     });
   if (settings.voice !== false && !voice.missing) voice.turn(true);
   desktop?.goToChat(window.isFocused());

@@ -16,7 +16,7 @@ export interface ToolResult {
 
 /**
  * A set of tools and the code that carries them out: the memory, the command
- * whitelist, the folder list and the tasks for agents. Anything that reaches the PC must go
+ * whitelist, the folder list, the tasks for agents and the user's to-dos. Anything that reaches the PC must go
  * through the whitelist or the folder list.
  */
 export interface Toolbox {
@@ -25,5 +25,7 @@ export interface Toolbox {
   about?(): string;
   /** What happened since the last message that the brain should hear about. */
   news?(): string[];
+  /** Whether that is worth speaking up about, without waiting for a message from the user. */
+  pressing?(): boolean;
   call(name: string, args: Record<string, unknown>): Promise<ToolResult>;
 }
