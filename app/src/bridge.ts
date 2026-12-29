@@ -2,9 +2,11 @@ import type { Animations } from "./core/animations.ts";
 import type { Limit, Message, Model } from "./core/brain.ts";
 import type { ChatList } from "./core/chats.ts";
 import type { Folder } from "./core/folders.ts";
+import type { Heard } from "./core/listener.ts";
 import type { Part } from "./core/narrator.ts";
 import type { Point } from "./core/spot.ts";
 import type { Lists } from "./core/whitelist.ts";
+import type { EarsStatus } from "./main/ears.ts";
 import type { VoiceStatus } from "./main/voice.ts";
 
 /** What a page needs to show the character. */
@@ -22,6 +24,7 @@ export interface State {
   signedIn: boolean;
   access: Access;
   voice: VoiceStatus;
+  microphone: EarsStatus;
   chats: ChatList;
   /** What was said in the open chat. */
   history: Message[];
@@ -68,6 +71,9 @@ export interface Bridge {
   /** How much of the ChatGPT plan is used, asked fresh each time. Null if ChatGPT can't say. */
   limits(): Promise<Limit[] | null>;
   useVoice(on: boolean): Promise<void>;
+  useMicrophone(on: boolean): Promise<void>;
+  /** What the microphone hears, or null to drop a message that isn't over. */
+  hear(samples: Float32Array | null): void;
   // Only the buttons on the Access screen use these. They also resolve to an error message or null.
   decide(id: string, approve: boolean): Promise<string | null>;
   removeCommand(name: string): Promise<string | null>;
@@ -76,6 +82,8 @@ export interface Bridge {
   setFolderWrite(path: string, write: boolean): Promise<string | null>;
   removeFolder(path: string): Promise<string | null>;
   onVoice(listener: (voice: VoiceStatus) => void): void;
+  onMicrophone(listener: (microphone: EarsStatus) => void): void;
+  onHeard(listener: (heard: Heard) => void): void;
   onChats(listener: (chats: ChatList) => void): void;
   onAccess(listener: (access: Access) => void): void;
   onPart(listener: (part: Part) => void): void;

@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, screen, shell, type MediaAccessPermissionRequest } from "electron";
 import type { Access, Models, Shown, ShownCharacter, State } from "../bridge.ts";
 import { Assistant } from "../core/assistant.ts";
 import { Chats } from "../core/chats.ts";
@@ -15,6 +15,8 @@ import { carryOut } from "./actions.ts";
 import { listCharacters, readCharacter, type Pack } from "./characters.ts";
 import { CodexBrain } from "./codex.ts";
 import { Desktop } from "./desktop.ts";
+import { Ears } from "./ears.ts";
+import { SPEECH_MODEL } from "./speech-model.ts";
 import { Voice } from "./voice.ts";
 
 /** settings.json. Every entry is optional. */
@@ -130,6 +132,20 @@ async function start(): Promise<void> {
     },
   });
   app.on("will-quit", () => voice.close());
+  const ears = new Ears({
+    program: join(app.getAppPath(), "dist/main/listen.js"),
+    folder: join(data, "speech-model"),
+    files: SPEECH_MODEL,
+    fetch: (url, options) => net.fetch(url, options),
+    log: join(data, "microphone.log"),
+    changed(status) {
+      window.webContents.send("microphone", status);
+      desktop?.refreshMenu();
+    },
+    heard: (heard) => window.webContents.send("heard", heard),
+  });
+  app.on("will-quit", () => ears.close());
+  const useMicrophone = (on: boolean) => void ears.turn(on);
   /** Turns the reply on its way into sound, if there is a voice. */
   let narrator: Narrator | null = null;
   const show = (part: Part) => {
@@ -174,6 +190,7 @@ async function start(): Promise<void> {
       signedIn,
       access: access(),
       voice: voice.status,
+      microphone: ears.status,
       chats: chats.list(),
       history: chats.open.recent(SHOWN),
     };
@@ -252,6 +269,8 @@ async function start(): Promise<void> {
     return assistant?.stop();
   });
   handle("useVoice", (on) => useVoice(on === true));
+  handle("useMicrophone", (on) => useMicrophone(on === true));
+  handle("hear", (samples) => ears.hear(samples instanceof Float32Array ? samples : null));
 
   const showMenu = () => Menu.setApplicationMenu(menu(settings, characters, chosen, desktop));
   if (shown)
@@ -267,6 +286,8 @@ async function start(): Promise<void> {
       openChat,
       hasVoice: () => voice.status.state !== "off",
       useVoice,
+      isListening: () => ears.status.state !== "off",
+      useMicrophone,
     });
   if (settings.voice !== false && !voice.missing) voice.turn(true);
   desktop?.goToChat(window.isFocused());
@@ -317,7 +338,11 @@ function createWindow(): BrowserWindow {
     title: "Skinwalker",
     webPreferences: { preload: join(app.getAppPath(), "dist/preload/index.cjs"), autoplayPolicy: "no-user-gesture-required" },
   });
-  window.webContents.session.setPermissionRequestHandler((_, __, answer) => answer(false));
+  window.webContents.session.setPermissionRequestHandler((contents, permission, answer, details) => {
+    // Only the chat may listen, and nothing may use a camera.
+    const kinds = (permission === "media" && (details as MediaAccessPermissionRequest).mediaTypes) || [];
+    answer(contents === window.webContents && kinds.length > 0 && kinds.every((kind) => kind === "audio"));
+  });
   return window;
 }
 
