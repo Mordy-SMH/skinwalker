@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -7,6 +7,7 @@ import type { Brain, Session } from "../src/core/brain.ts";
 import type { Thinking } from "../src/core/thinking.ts";
 import { Chats } from "../src/core/chats.ts";
 import { Memory } from "../src/core/memory.ts";
+import { readPictures } from "../src/core/pictures.ts";
 import { mend } from "../src/core/markdown.ts";
 import { Narrator, type Part, type Sound } from "../src/core/narrator.ts";
 import { CueReader, type Piece } from "../src/core/cues.ts";
@@ -378,6 +379,9 @@ describe("memory", () => {
   });
 });
 
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+
 describe("chats", () => {
   const user = (text: string) => ({ from: "user" as const, text });
   const titles = (chats: Chats) => chats.list().all.map((chat) => chat.title);
@@ -436,6 +440,34 @@ describe("chats", () => {
     expect(readdirSync(join(folder, "chats"))).toEqual([]);
   });
 
+  test("pictures stay with their chat, and go when it is deleted", () => {
+    const folder = temporary();
+    const chats = new Chats(folder);
+    const pictures = chats.open.keep([PNG, JPEG]);
+    chats.open.add({ from: "user", text: "", pictures });
+    expect(pictures.map((address) => address.split(".")[1])).toEqual(["png", "jpg"]);
+    const after = new Chats(folder);
+    expect(after.open.recent(100)).toEqual([{ from: "user", text: "", pictures }]);
+    expect(titles(after)).toEqual(["Picture"]);
+    expect(readFileSync(join(after.folder, pictures[0]!))).toEqual(Buffer.from(PNG));
+    after.remove(after.open.id);
+    expect(readdirSync(join(folder, "chats"))).toEqual([]);
+  });
+
+  test("an address that leads elsewhere is ignored", () => {
+    const folder = temporary();
+    const chats = new Chats(folder);
+    chats.open.add({ from: "user", text: "hi", pictures: ["../facts.json", "a/../../b.png", "a/b.png"] });
+    expect(new Chats(folder).open.recent(100)).toEqual([{ from: "user", text: "hi", pictures: ["a/b.png"] }]);
+  });
+
+  test("only real pictures are taken", () => {
+    expect(readPictures([PNG, JPEG])).toHaveLength(2);
+    expect(readPictures(undefined)).toEqual([]);
+    for (const wrong of [[new Uint8Array([1, 2, 3, 4])], ["x"], [new Uint8Array()]]) expect(() => readPictures(wrong)).toThrow("can't be sent");
+    expect(() => readPictures(Array(11).fill(PNG))).toThrow("10 pictures");
+  });
+
   test("an id that isn't a chat is refused", () => {
     const folder = temporary();
     writeFileSync(join(folder, "keep.jsonl"), "x");
@@ -457,12 +489,29 @@ describe("assistant", () => {
   function setUp(script: (session: Session, say: (text: string) => void, think: (text: string) => void) => Promise<void> | void, stop = () => {}) {
     let session: Session;
     const begin = vi.fn(async (given: Session) => void (session = given));
-    const brain: Brain = { begin, reply: async (_, say, think) => script(session, say, think!), stop: async () => stop() };
+    const reply = vi.fn(async (_: string, say: (text: string) => void, think?: (text: string) => void, _pictures?: string[]) => script(session, say, think!));
+    const brain: Brain = { begin, reply, stop: async () => stop() };
     const folder = temporary();
     const [memory, chats] = [new Memory(folder), new Chats(folder)];
     const character = { name: "Pip", persona: "A small robot.", moods: ["neutral", "happy"], gestures: ["nod"] };
-    return { memory, chats, begin, assistant: new Assistant(brain, memory, chats, character) };
+    return { memory, chats, begin, reply, assistant: new Assistant(brain, memory, chats, character) };
   }
+
+  test("the brain gets the pictures, and only the latest ones again after a fresh start", async () => {
+    const { assistant, chats, begin, reply } = setUp((_, say) => say("Nice."));
+    await assistant.say("look", () => {}, undefined, { pictures: [PNG, PNG, PNG] });
+    await assistant.say("", () => {}, undefined, { pictures: [JPEG, JPEG] });
+    const [first, second] = chats.open.recent(100).flatMap(({ pictures }) => (pictures ? [pictures.map((one) => join(chats.folder, one))] : []));
+    expect(reply.mock.calls.map((call) => call[3])).toEqual([first, second]);
+    assistant.refresh();
+    await assistant.say("and?", () => {});
+    expect(begin.mock.calls[1]![0].history).toEqual([
+      { from: "user", text: expect.stringMatching(/^<app>1 more .*\nlook$/), pictures: first!.slice(1) },
+      { from: "character", text: "Nice." },
+      { from: "user", text: "", pictures: second },
+      { from: "character", text: "Nice." },
+    ]);
+  });
 
   test("strips moods from what it keeps", async () => {
     const { assistant, chats } = setUp((_, say) => say("[happy] Hi!"));

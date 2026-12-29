@@ -74,6 +74,16 @@ test("the character knows a project only in its chats", async () => {
   expect(await projects.call("read_project_file", { path: "plan.md" })).toEqual({ ok: true, text: "Sharks." });
 });
 
+test("a file that holds no text is refused with what works instead", async () => {
+  const { projects, put, enter } = setUp();
+  enter();
+  put("a.pdf", "%PDF-1.7 text");
+  put("a.png", "\u0089PNG\u0000");
+  put("a.docx", "PK\u0003\u0004 damaged");
+  for (const [path, why] of [["a.pdf", "message"], ["a.png", "message"], ["a.docx", "damaged"]])
+    expect(await projects.call("read_project_file", { path })).toMatchObject({ ok: false, text: expect.stringContaining(why!) });
+});
+
 test("the character's changes keep the version before", async () => {
   const { projects, id, put, text, enter } = setUp();
   enter();

@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { textOf } from "./documents.ts";
+import { kindOf } from "./recognize.ts";
 import { save } from "./save.ts";
 import { safe } from "./safe.ts";
 import type { Tool, Toolbox, ToolResult } from "./tools.ts";
@@ -103,7 +105,7 @@ export class Projects implements Toolbox {
     },
     {
       name: "read_project_file",
-      description: `Read a text file of this chat's project. Long files come in parts of ${PAGE} characters.`,
+      description: `Read a file of this chat's project: text, code, Word, PowerPoint, Excel or OpenDocument. Long files come in parts of ${PAGE} characters.`,
       parameters: object({ path, start: { type: "integer", minimum: 0, description: "Character to start from" } }, ["path"]),
       unasked: true,
     },
@@ -281,10 +283,16 @@ export class Projects implements Toolbox {
     if (!Number.isInteger(start) || (start as number) < 0) return no("start must be a whole number.");
     const file = this.filesOf(id).find((one) => one.path === asked);
     if (!file) return no("The project has no such file.");
-    if (file.size > 2_000_000) return no("That file is too big to read.");
+    if (file.size > MAX_FILE) return no("That file is too big to read.");
     const data = readFileSync(this.place(id, asked));
-    if (data.includes(0)) return no("That isn't a text file.");
-    const text = data.toString("utf8");
+    if (kindOf(data) === "pdf") return no("PDFs can't be read from a project. Ask the user to add it to a message instead.");
+    let text: string | null;
+    try {
+      text = textOf(data);
+    } catch {
+      return no("That file is damaged, so it can't be read.");
+    }
+    if (text === null) return no("That kind of file can't be read here. Pictures, videos and sounds only work when the user adds them to a message.");
     const end = (start as number) + PAGE;
     return { ok: true, text: text.slice(start as number, end) + (text.length > end ? `\n(More follows. Continue with start ${end}.)` : "") || "(It is empty.)" };
   }
