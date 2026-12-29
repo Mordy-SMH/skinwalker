@@ -1,9 +1,11 @@
 import { CharacterView } from "../../../character-renderer/src";
 import type { Bridge, Shown } from "../bridge.ts";
 import { requestMoment } from "../core/animations.ts";
+import type { Message } from "../core/brain.ts";
 import { showAccess } from "./access.ts";
 import { showChats } from "./chats.ts";
 import { showLimits } from "./limits.ts";
+import { Markdown, showTyped } from "./markdown.ts";
 import { Microphone } from "./microphone.ts";
 import { showModels } from "./models.ts";
 import { Body, type Activity } from "./body.ts";
@@ -30,25 +32,46 @@ view.lookAt("pointer");
 /** Null until a body has loaded. */
 let body: Body | null = null;
 
-function bubble(kind: "user" | "character" | "problem", text = ""): HTMLParagraphElement {
-  const line = document.createElement("p");
+function bubble(kind: "user" | "character" | "problem", text = ""): HTMLElement {
+  const line = document.createElement("div");
   line.className = kind;
-  line.textContent = text;
+  if (kind === "user") showTyped(line, text);
+  else line.textContent = text;
   chat.append(line);
   chat.scrollTop = chat.scrollHeight;
   return line;
 }
 
-// Keep the newest message in sight when the chat gets shorter.
-new ResizeObserver(() => (chat.scrollTop = chat.scrollHeight)).observe(chat);
+/** A bubble for a reply, which can go on growing. */
+function replyBubble(text = ""): { element: HTMLElement; markdown: Markdown } {
+  const element = bubble("character");
+  const markdown = new Markdown(element);
+  if (text) markdown.add(text);
+  return { element, markdown };
+}
 
-let line: HTMLParagraphElement | null = null;
+function showHistory(history: Message[]): void {
+  for (const { from, text } of history) {
+    if (from === "user") bubble(from, text);
+    else replyBubble(text).markdown.done();
+  }
+  chat.scrollTop = chat.scrollHeight;
+}
+
+/** Whether the newest message is in sight. Someone who scrolled up is reading, so leave them there. */
+let following = true;
+chat.onscroll = () => (following = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40);
+const follow = () => following && (chat.scrollTop = chat.scrollHeight);
+// The chat can get shorter too.
+new ResizeObserver(follow).observe(chat);
+
+let line: ReturnType<typeof replyBubble> | null = null;
 const speech = new Speech(
   {
     text(more) {
-      line ??= bubble("character");
-      line.textContent = (line.textContent + more).trimStart();
-      chat.scrollTop = chat.scrollHeight;
+      line ??= replyBubble();
+      line.markdown.add(more);
+      follow();
     },
     mood: (name) => body && view.setExpression(name),
     gesture: (name) => body?.gesture(name),
@@ -97,6 +120,10 @@ requestAnimationFrame(function frame(now) {
   const seconds = (now - last) / 1000;
   followReply(now);
   speech.update(seconds);
+  if (!waiting && !speech.talking) {
+    line?.markdown.done();
+    follow();
+  }
   body?.update(activity(now), seconds);
   microphone?.update();
   const label = canStop() ? "Stop" : "Send";
@@ -122,8 +149,9 @@ form.onsubmit = (event) => {
 /** Send a message and see the reply through. */
 async function say(text: string): Promise<void> {
   speech.finish();
+  line?.markdown.done();
   bubble("user", text);
-  line = bubble("character");
+  line = replyBubble();
   waiting = true;
   reply = "coming";
   body?.moment("message_sent");
@@ -132,9 +160,9 @@ async function say(text: string): Promise<void> {
   const problem = await answer;
   waiting = false;
   void showLimits();
-  if (!speech.talking && !line.textContent) {
+  if (!speech.talking && line.markdown.empty) {
     // The last words can still be on their way, and they need a bubble that is on the page.
-    line.remove();
+    line.element.remove();
     line = null;
   }
   if (problem) {
@@ -154,7 +182,7 @@ async function change(work: Promise<Shown>): Promise<void> {
     speech.finish();
     line = null;
     chat.replaceChildren();
-    for (const { from, text } of history) bubble(from, text);
+    showHistory(history);
     input.focus();
   }
   if (problem) bubble("problem", problem);
@@ -192,7 +220,7 @@ skinwalker.onAccess((changed) => {
   access = changed;
   if (moment) body?.moment(moment);
 });
-for (const { from, text } of state.history) bubble(from, text);
+showHistory(state.history);
 for (const problem of state.problems) bubble("problem", problem);
 if (state.character) {
   document.title = state.character.name;

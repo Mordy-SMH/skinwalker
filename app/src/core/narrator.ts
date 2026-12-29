@@ -1,4 +1,5 @@
 import type { Piece } from "./cues.ts";
+import { closes } from "./markdown.ts";
 
 /** Something to hear: 16-bit mono samples, and how many of them make a second. */
 export interface Sound {
@@ -24,13 +25,45 @@ const TOO_LONG = 240;
 /** Gestures with a sound of their own, as OmniVoice writes them. */
 const SOUNDS: Record<string, string> = { sigh: " [sigh] ", laugh: " [laughter] " };
 
+/** Something that is shown and never said. */
+interface Block {
+  /** Whether it is over after this line. */
+  ends(row: string, first: boolean): boolean;
+}
+
+/** The block that starts here, if this is how its line starts. */
+function blockAt(row: string): Block | null {
+  const mark = /^[\s>]*(`{3}|~{3}|\||\$\$|\\\[)$/.exec(row)?.[1];
+  if (!mark) return null;
+  // Each row of a table counts by itself.
+  if (mark === "|") return { ends: () => true };
+  if (mark === "$$" || mark === "\\[") {
+    const close = mark === "$$" ? "$$" : "\\]";
+    return { ends: (line, first) => line.includes(close, first ? line.indexOf(mark) + 2 : 0) };
+  }
+  let fence = mark;
+  return {
+    ends(line, first) {
+      if (!first) return closes(line, fence);
+      fence = /[`~]+/.exec(line)![0];
+      // Code between backticks on one line is part of a sentence.
+      return fence[0] === "`" && line.trim().slice(fence.length).includes("`");
+    },
+  };
+}
+
 /**
  * Cuts a reply into lines while it streams in, and has each one spoken. Lines
- * come out in order. One without sound comes out as plain pieces.
+ * come out in order. One without sound comes out as plain pieces, and so do code,
+ * tables and formulas, which are no good to listen to.
  */
 export class Narrator {
   private line: Piece[] = [];
   private words = "";
+  /** The line of text so far, as it is written. */
+  private row = "";
+  private block: Block | null = null;
+  private first = false;
   private queue: Promise<void> = Promise.resolve();
   private hushed = false;
   private readonly silence: Promise<null>;
@@ -48,13 +81,25 @@ export class Narrator {
     if (piece.type !== "text") return void this.line.push(piece);
     let start = 0;
     for (let i = 0; i < piece.text.length; i++) {
-      this.words += piece.text[i];
-      if (!lineEnds(this.words)) continue;
-      this.line.push({ type: "text", text: piece.text.slice(start, i + 1) });
+      const letter = piece.text[i]!;
+      this.row += letter;
+      const { block, row } = this;
+      if (letter === "\n") this.row = "";
+      if (block) {
+        if (letter !== "\n") continue;
+        if (block.ends(row, this.first)) this.block = null;
+        this.first = false;
+      } else {
+        this.words += letter;
+        this.block = blockAt(row);
+        this.first = !!this.block;
+        if (!this.block && !lineEnds(this.words)) continue;
+      }
+      this.line.push(textPiece(piece.text.slice(start, i + 1), !!block));
       this.close();
       start = i + 1;
     }
-    if (start < piece.text.length) this.line.push({ type: "text", text: piece.text.slice(start) });
+    if (start < piece.text.length) this.line.push(textPiece(piece.text.slice(start), !!this.block));
   }
 
   /** The reply is over. Resolves once all of it has come out. */
@@ -83,6 +128,8 @@ export class Narrator {
   }
 }
 
+const textPiece = (text: string, quiet: boolean): Piece => ({ type: "text", text, ...(quiet && { quiet }) });
+
 function lineEnds(text: string): boolean {
   const { length } = text.trim();
   if (length < ENOUGH) return false;
@@ -93,11 +140,19 @@ function lineEnds(text: string): boolean {
 /** What to say out loud. Empty if there are no words. */
 function wordsOf(pieces: Piece[]): string {
   const words = pieces
-    .map((piece) => (piece.type === "text" ? piece.text : piece.type === "gesture" ? (SOUNDS[piece.gesture] ?? "") : ""))
+    .map((piece) => (piece.type === "text" ? (piece.quiet ? "" : piece.text) : piece.type === "gesture" ? (SOUNDS[piece.gesture] ?? "") : ""))
     .join("")
+    // Items of a list and headings often end without a mark, so make them sound apart.
+    .replace(/([\p{L}\p{N}][*_`)"]*)[ \t]*\n(?=\s*(?:[-*+#]|\d+[.)]|\n))/gu, "$1,\n")
+    .replace(/^[\s>]*(?:[-*_] *){3,}$/gm, "")
+    .replace(/^[\s>]*[-+*]\s+(?:\[[ x]\]\s)?/gim, "")
     // Brackets would be read as instructions, so only the ones above may stay.
     .replace(/\[(?!(?:sigh|laughter)\] )([^\]]*)\](?:\([^)]*\))?/g, "$1")
     .replace(/https?:\/\/\S+/g, "link")
+    .replace(/(\d) ?\* ?(?=\d)/g, "$1 times ")
+    .replace(/(?<=[\p{L}\p{N}])_(?=[\p{L}\p{N}])/gu, " ")
+    .replace(/\\[()]|\$\$/g, "")
+    .replace(/[\\{}]/g, " ")
     .replace(/[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\ufe0f*_~`#|<>]/gu, "")
     .replace(/\s+/g, " ")
     .trim();

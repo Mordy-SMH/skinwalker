@@ -120,7 +120,7 @@ export class Speech {
     let unseen = "";
     while (pieces.length) {
       const piece = pieces[0]!;
-      if (piece.type === "text") {
+      if (piece.type === "text" && !piece.quiet) {
         const more = piece.text.slice(0, Math.max(letters - said.length, 0));
         said += more;
         unseen += more;
@@ -129,7 +129,7 @@ export class Speech {
           break;
         }
       } else {
-        // The words before a cue come before it on screen too.
+        // The words before a cue, or before code, come first on screen too.
         if (unseen) this.speaker.text(unseen);
         unseen = "";
         this.show(piece, true);
@@ -148,4 +148,4 @@ export class Speech {
 }
 
 const lettersIn = (pieces: Piece[]): number =>
-  pieces.reduce((sum, piece) => sum + (piece.type === "text" ? piece.text.length : 0), 0);
+  pieces.reduce((sum, piece) => sum + (piece.type === "text" && !piece.quiet ? piece.text.length : 0), 0);

@@ -1,5 +1,5 @@
 /** A reply, taken apart: words, and what the body does in between. */
-export type Piece = { type: "text"; text: string } | { type: "mood"; mood: string } | { type: "gesture"; gesture: string };
+export type Piece = { type: "text"; text: string; /** To be read, not said, such as code. */ quiet?: true } | { type: "mood"; mood: string } | { type: "gesture"; gesture: string };
 
 export const moodTag = (mood: string): string => `[${mood}]`;
 /** Moods and gestures can share a name, such as "surprised", so gestures say "do". */

@@ -6,6 +6,7 @@ import { Assistant } from "../src/core/assistant.ts";
 import type { Brain, Session } from "../src/core/brain.ts";
 import { Chats } from "../src/core/chats.ts";
 import { Memory } from "../src/core/memory.ts";
+import { mend } from "../src/core/markdown.ts";
 import { Narrator, type Part, type Sound } from "../src/core/narrator.ts";
 import { CueReader, type Piece } from "../src/core/cues.ts";
 import { readAnimations, requestMoment, type Animations } from "../src/core/animations.ts";
@@ -84,6 +85,17 @@ describe("speech", () => {
     const said = () => log.splice(0).join("");
     return { speech, page, heard, pieces, spoken, said };
   }
+
+  test("shows code at once, and only after the words before it", () => {
+    const { speech, said } = setUp();
+    speech.add({ type: "text", text: "Hello. " });
+    speech.add({ type: "text", text: "x".repeat(500), quiet: true });
+    speech.update(0.05);
+    expect(said()).toBe("He");
+    speech.update(0.2);
+    expect(said()).toBe(`llo. ${"x".repeat(500)}`);
+    expect(speech.talking).toBe(false);
+  });
 
   test("changes mood at the right word", () => {
     const { speech, pieces, said } = setUp();
@@ -167,6 +179,18 @@ describe("narrator", () => {
     expect(shown[1]).toBe("🦈 …");
   });
 
+  test("shows code, tables and formulas without saying them", async () => {
+    const { narrator, say, asked, shown } = setUp();
+    const reply =
+      "Like so:\n\n```py\nprint(1). # Not a line to say.\n\n```\nNow **a_b** costs 2 * 3:\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n" +
+      "\\[ x^2 \\]\n---\n- eggs\n- [ ] milk\n\nIt's `done`, ```really``` done.\n~~~\nnever closed";
+    // Any split of the stream gives the same.
+    say(...reply.match(/[\s\S]{1,3}/g)!);
+    await narrator.end();
+    expect(asked).toEqual(["Like so:", "Now a b costs 2 times 3:", "eggs, milk", "It's done, really done."]);
+    expect(shown.join("").replace(/[()]/g, "")).toBe(reply.replace(/[()]/g, ""));
+  });
+
   test("shows a line that couldn't be spoken, in its place", async () => {
     const { narrator, say, shown } = setUp(async (words) => (words.startsWith("The first") ? null : { rate: 1, samples: new ArrayBuffer(0) }));
     say("The first line is this one. The second line is this one.");
@@ -183,6 +207,35 @@ describe("narrator", () => {
     expect(asked).toHaveLength(1);
     expect(shown.join("")).toBe("The first line is this one. The second line is this one.");
   });
+});
+
+describe("markdown that is still being written", () => {
+  test.each([
+    ["a **bold", "a **bold**"],
+    ["a **bold ", "a **bold**"],
+    ["a **bold*", "a **bold**"],
+    ["a **", "a "],
+    ["**a *b", "**a *b***"],
+    ["**a** b", "**a** b"],
+    ["2 * 3 and 2*3", "2 * 3 and 2*3"],
+    ["run `npm **i", "run `npm **i`"],
+    ["see [this](https://a.b", "see this"],
+    ["see [this](https://a.b)", "see [this](https://a.b)"],
+    ["Eggs:\n-", "Eggs:\n"],
+    ["Eggs:\n- a", "Eggs:\n- a"],
+    ["Eggs:\n1.", "Eggs:\n"],
+    ["So:\n\n``", "So:\n\n"],
+    ["```js\na **b", "```js\na **b"],
+    ["```js\na\n``", "```js\na\n"],
+    ["```js\na\n```\n**b", "```js\na\n```\n**b**"],
+    ["So:\n\n| a | b |\n|--", "So:\n\n"],
+    ["| a | b |\n|---|---|\n| 1", ""],
+    ["| a | b |\n|---|---|\n| 1 | 2 |\n\n", "| a | b |\n|---|---|\n| 1 | 2 |\n\n"],
+    ["| a | b |\n|---|---|\n| 1 | 2 |\n| 3", "| a | b |\n|---|---|\n| 1 | 2 |\n"],
+    ["so \\(x^", "so "],
+    ["so \\(x\\) is", "so \\(x\\) is"],
+    ["So:\n\n\\[\nx^", "So:\n"],
+  ])("%j looks like %j", (text, mended) => expect(mend(text)).toBe(mended));
 });
 
 describe("body", () => {

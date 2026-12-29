@@ -101,6 +101,14 @@ The button above the chat shows the chat's name and opens the list, where you ca
 
 The character sees only the open chat. The facts they remember are shared by all chats, so deleting a chat doesn't delete them. Deleting a chat removes its file for good. A chat from before there were several stays as the first one.
 
+### Markdown
+
+Replies can hold headings, lists, tables, links, formulas (`\( \)`, `\[ \]` and `$$`) and code blocks with colors and a **Copy** button. The model is told to use them only for what is better read than said. What you type stays as you typed it, except for code blocks between lines of three backticks.
+
+- **Code blocks, tables and formulas are never read out loud.** They appear at once and the voice goes on with the next sentence. `src/core/narrator.ts` decides that.
+- **Nothing in a reply is read as HTML**, because a reply can quote files. `src/page/markdown.ts` builds each element itself. Pictures become links, so showing a reply never contacts a website.
+- **Links open in your browser when you click them.** Point at one to see where it really goes.
+
 ## Models
 
 The two menus under the message box pick the model and how hard it thinks. The list comes from Codex each time the app starts. Until you choose, your plan's default is used. If the plan can't use a model on the list, the next reply says so.

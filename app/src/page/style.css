@@ -54,16 +54,14 @@ main {
   scrollbar-color: var(--raised) transparent;
 }
 
-#chat p {
+#chat > * {
   max-width: 84%;
-  margin: 0;
   padding: 9px 14px;
   border-radius: 18px;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-#chat p:first-child {
+#chat > :first-child {
   margin-top: auto;
 }
 
@@ -87,7 +85,201 @@ main {
 
 #chat .problem {
   max-width: none;
+  white-space: pre-wrap;
   border: 1px solid var(--accent);
+}
+
+#chat .user p {
+  white-space: pre-wrap;
+}
+
+/* What Markdown makes. */
+#chat :is(p, h1, h2, h3, h4, h5, h6, ul, ol, blockquote, hr, pre, .code, .wide) {
+  margin: 0;
+}
+
+#chat :is(.character, .user, blockquote, li) > * + :is(p, ul, ol, blockquote, hr, .code, .wide) {
+  margin-top: 10px;
+}
+
+#chat li > :is(ul, ol) {
+  margin-top: 4px !important;
+}
+
+#chat :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1rem;
+  line-height: 1.35;
+}
+
+#chat h1 {
+  font-size: 1.3rem;
+}
+
+#chat h2 {
+  font-size: 1.15rem;
+}
+
+#chat * + :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 16px;
+}
+
+#chat :is(h1, h2, h3, h4, h5, h6) + * {
+  margin-top: 6px;
+}
+
+#chat :is(ul, ol) {
+  padding-left: 22px;
+}
+
+#chat li + li {
+  margin-top: 4px;
+}
+
+#chat li:has(> input) {
+  list-style: none;
+}
+
+#chat li > input {
+  margin: 0 6px 0 -20px;
+  vertical-align: -1px;
+  accent-color: var(--accent);
+}
+
+#chat blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--quiet);
+  color: #c6c9d3;
+}
+
+#chat hr {
+  border: 0;
+  border-top: 1px solid #ffffff2e;
+}
+
+#chat a {
+  color: #8ab8ff;
+}
+
+#chat code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--back);
+  font: 0.9em/1.5 Consolas, monospace;
+}
+
+/* Wider than the bubble, these scroll by themselves. */
+#chat :is(.wide, pre) {
+  overflow: auto hidden;
+  overflow-wrap: normal;
+  scrollbar-width: thin;
+  scrollbar-color: #4a4f5e transparent;
+}
+
+#chat .wide {
+  display: block;
+  max-width: 100%;
+}
+
+#chat .katex-display {
+  margin: 0;
+  padding: 6px 0;
+}
+
+#chat table {
+  border-collapse: collapse;
+}
+
+#chat :is(th, td) {
+  padding: 5px 12px;
+  border: 1px solid #ffffff24;
+  text-align: left;
+}
+
+#chat th {
+  background: #ffffff0d;
+}
+
+#chat .code {
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--back);
+  color: var(--text);
+}
+
+#chat .code header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px 0 12px;
+  color: var(--quiet);
+  font-size: 12px;
+}
+
+#chat .code button {
+  padding: 3px 10px;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  font-weight: 400;
+}
+
+#chat .code button:hover {
+  color: var(--text);
+}
+
+#chat pre {
+  padding: 4px 12px 12px;
+}
+
+#chat pre code {
+  padding: 0;
+  background: none;
+  font-size: 13px;
+  white-space: pre;
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: #8b91a1;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-tag,
+.hljs-name,
+.hljs-deletion {
+  color: #ff8f94;
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-attribute,
+.hljs-template-tag {
+  color: #a5d6a0;
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet,
+.hljs-variable,
+.hljs-template-variable,
+.hljs-attr {
+  color: #ffc58a;
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: #8ab8ff;
+}
+
+.hljs-built_in,
+.hljs-type,
+.hljs-meta {
+  color: #c9a6ff;
 }
 
 #chat-bar {
