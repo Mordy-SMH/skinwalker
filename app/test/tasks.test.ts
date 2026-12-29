@@ -114,7 +114,7 @@ test("a link leads only to what a task made, and never opens what could run", as
   const { tasks, start, jobs, folder } = setUp();
   await start();
   const { id } = tasks.show()[0]!;
-  expect(() => tasks.follow(`task:${id}`)).toThrow("no such file");
+  expect(() => tasks.follow(`task:${id}`)).toThrow("No task made");
   for (const path of ["src/game.py", "my plan (1).TXT", "100%.png", "a.png.exe", "page.html"]) jobs[0]!.tell({ type: "file", path, data: Buffer.from("x") });
   const to = (path: string, how: string) => ({ path: join(folder, id, path), how });
   expect(tasks.follow(`task:${id}`)).toEqual(to("", "open"));
@@ -123,8 +123,8 @@ test("a link leads only to what a task made, and never opens what could run", as
   expect(tasks.follow(`task:${id}/100%.png`)).toEqual(to("100%.png", "open"));
   for (const path of ["src", "src/", "src/game.py", "a.png.exe", "page.html"]) expect(tasks.follow(`task:${id}/${path}`)).toEqual(to(path.replace(/\/$/, ""), "show"));
   for (const path of ["../tasks.json", "%2e%2e/tasks.json", "src/../../tasks.json", "/etc/passwd", "sr", "nope.txt"])
-    expect(() => tasks.follow(`task:${id}/${path}`)).toThrow("no such file");
-  for (const link of ["task:", "task:..", "task:../tasks.json", "file:///etc/passwd", "C:/x"]) expect(() => tasks.follow(link)).toThrow("gone");
+    expect(() => tasks.follow(`task:${id}/${path}`)).toThrow("No task made");
+  for (const link of ["task:", "task:..", "task:../tasks.json", "file:///etc/passwd", "C:/x"]) expect(() => tasks.follow(link)).toThrow("No task made");
   rmSync(join(folder, id, "100%.png"));
   expect(() => tasks.follow(`task:${id}/100%.png`)).toThrow("gone");
 });

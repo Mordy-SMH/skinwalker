@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
+import { findFile, linkTo } from "./links.ts";
 import { save } from "./save.ts";
 import type { Tool, Toolbox, ToolResult } from "./tools.ts";
 import { waiting } from "./waiting.ts";
@@ -246,7 +247,7 @@ export class Tasks implements Toolbox {
     {
       name: "read_task_file",
       description: "Read a text file that an agent made.",
-      parameters: object({ id, path: { type: "string", description: "The path, as list_tasks gives it" } }, ["id", "path"]),
+      parameters: object({ id, path: { type: "string", description: "The path, as list_tasks gives it, without the link" } }, ["id", "path"]),
       unasked: true,
     },
   ];
@@ -368,19 +369,14 @@ export class Tasks implements Toolbox {
   }
 
   /**
-   * Find what a link in the chat points to: "task:<id>" or "task:<id>/<path>". Anyone's words can
-   * end up in a link, so it leads only to what a task made, and a program is never opened.
+   * Find what a link in the chat points to. Anyone's words can end up in a link, so it leads only to what a task made, and a program is never opened.
    */
   follow(link: string): { path: string; how: "open" | "show" } {
-    const [, id = "", path = ""] = /^task:([^/]*)\/?(.*)$/is.exec(link) ?? [];
-    const { files } = this.find(id);
-    const folder = this.folderOf(id);
-    const names = [path, decoded(path)].map((name) => name.replace(/\/$/, ""));
-    const name = names.find((one) => !one || files.some((file) => file === one || file.startsWith(`${one}/`)));
-    if (name === undefined || !files.length) throw new Error("That task made no such file.");
-    const target = join(folder, name);
+    const found = findFile(link, this.show());
+    if (!found) throw new Error("No task made such a file, or the task was deleted.");
+    const target = join(this.folderOf(found.id), found.path);
     if (!existsSync(target)) throw new Error("That file is gone.");
-    const harmless = !name || (files.includes(name) && HARMLESS.has(extname(name).toLowerCase()));
+    const harmless = !found.path || (this.find(found.id).files.includes(found.path) && HARMLESS.has(extname(found.path).toLowerCase()));
     return { path: target, how: harmless ? "open" : "show" };
   }
 
@@ -591,28 +587,21 @@ const line = (text: unknown) => (typeof text === "string" ? text.trim().slice(0,
 
 const no = (text: string): ToolResult => ({ ok: false, text });
 
-/** How the character links to files. The page and `follow` read the same form. */
+/** How the character links to files. `findFile` reads the links. */
 const LINKS =
-  "To give the user a file that a task made, link it in your sentence: [snake.py](task:ID/src/snake.py), with the task's id and the path exactly as list_tasks gives it. " +
-  "[the files](task:ID) links all of a task's files, and a folder's path links that folder. " +
-  "Write spaces and round brackets in a path as %20, %28 and %29. Use the plain file name as the link's text. " +
-  "When they ask for a file or where it is, give the link rather than a written path, and never link a file that isn't listed.";
-
-function decoded(path: string): string {
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return path;
-  }
-}
+  "To give the user a file that a task made, put its link in your sentence. When a task is over you get a ready-made link for each of its files, and list_tasks gives them again. " +
+  "Copy a link exactly, never write one yourself, and call list_tasks first if you don't have it in front of you. " +
+  "A task has no files until it is over, and files you didn't get a link for can't be linked. " +
+  "When they ask for a file or where it is, give the link rather than a written path.";
 
 /** An agent's words can't pretend to be the app's. */
 const plain = (text: string) => text.replace(/<(?=\s*\/?\s*(app|now)\b)/gi, "‹");
 
-function details({ state, report, files }: Task, most = MAX_REPORT): string {
+function details(task: Task, most = MAX_REPORT): string {
+  const { state, report, files } = task;
   const words = report.length > most ? `${report.slice(0, most)}…` : report;
-  const listed = files.slice(0, 40).join("\n") + (files.length > 40 ? `\nand ${files.length - 40} more` : "");
-  return `${state === "done" ? "The agent's report" : "What went wrong"}: ${words}${files.length ? `\nFiles:\n${listed}` : ""}`;
+  const listed = files.slice(0, 40).map((path) => `- ${path} → ${linkTo(task, path)}`).join("\n") + (files.length > 40 ? `\nand ${files.length - 40} more` : "");
+  return `${state === "done" ? "The agent's report" : "What went wrong"}: ${words}${files.length ? `\nIts files, each with its link:\n${listed}\nAll of them: ${linkTo(task)}` : ""}`;
 }
 
 /** Whether a path from the sandbox is an ordinary one inside its folder, on Windows too. */
