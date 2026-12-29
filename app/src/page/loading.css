@@ -1,0 +1,105 @@
+/* Covers everything until the app can be used. */
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  background: radial-gradient(circle at 50% 38%, #363b48, var(--back) 62%);
+  transition: opacity 0.5s;
+}
+
+#loading.over {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#loading h1 {
+  margin: 0;
+  /* The space after the last letter would push the word off center. */
+  padding-left: 0.42em;
+  font-size: 34px;
+  font-weight: 300;
+  letter-spacing: 0.42em;
+}
+
+#loading .rings {
+  position: relative;
+  width: 168px;
+  height: 168px;
+}
+
+/*
+ * Reading a 3D model keeps the page too busy to draw. Only transform and opacity
+ * may move here, on elements of their own, because those go on without it.
+ */
+#loading .rings i {
+  position: absolute;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  will-change: transform, opacity;
+}
+
+#loading .rings i:nth-child(1) {
+  inset: 0;
+  border-color: var(--accent) transparent transparent;
+  animation: turn 2.4s linear infinite;
+}
+
+#loading .rings i:nth-child(2) {
+  inset: 14px;
+  border: 5px dashed #ffffff24;
+  animation: turn 16s linear infinite;
+}
+
+#loading .rings i:nth-child(3) {
+  inset: 32px;
+  border-color: transparent var(--text) transparent var(--text);
+  opacity: 0.7;
+  animation: turn 3.6s linear infinite reverse;
+}
+
+#loading .rings i:nth-child(4) {
+  inset: 58px;
+  background: radial-gradient(closest-side, #fff, var(--accent) 60%, #d93d4300);
+  animation: glow 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes glow {
+  from {
+    opacity: 0.55;
+    transform: scale(0.88);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #loading .rings i {
+    animation: none;
+  }
+}
+
+#loading dl {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 6px 28px;
+  margin: 0;
+  font-size: 14px;
+}
+
+#loading dt {
+  color: var(--quiet);
+}
+
+#loading dd {
+  min-width: 11em;
+  margin: 0;
+}

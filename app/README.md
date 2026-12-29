@@ -18,6 +18,8 @@ You need [Node 22.12 or newer](https://nodejs.org) and a ChatGPT plan that inclu
 
 3. Choose **Sign in with ChatGPT** and finish in your browser.
 
+While the app starts, a loading screen shows how far each part is. It goes away once the chat and the 3D body are ready. The voice takes longer, so it carries on warming up behind the chat.
+
 ## How it fits together
 
 ```
