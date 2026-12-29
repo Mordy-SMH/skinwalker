@@ -4,6 +4,7 @@ import { requestMoment } from "../core/animations.ts";
 import { showAccess } from "./access.ts";
 import { showChats } from "./chats.ts";
 import { showLimits } from "./limits.ts";
+import { loaded, progress, voiceProgress } from "./loading.ts";
 import { Microphone } from "./microphone.ts";
 import { showModels } from "./models.ts";
 import { Body, type Activity } from "./body.ts";
@@ -184,6 +185,10 @@ signIn.querySelector("button")!.onclick = async () => {
 };
 
 const state = await skinwalker.state();
+progress("brain", state.signedIn ? "Connected" : "Not signed in");
+progress("body", state.character ? "Loading…" : "No character");
+voiceProgress(state.voice);
+skinwalker.onVoice(voiceProgress);
 showVoice(state.voice, (problem) => bubble("problem", problem));
 showAccess(state.access, state.character?.name ?? "The assistant");
 let access = state.access;
@@ -215,6 +220,8 @@ if (state.character) {
     if (await view.load(state.character.url)) {
       body = new Body(view, state.character.animations);
       view.on("touch", ({ region }) => body?.moment("touched", region));
+      progress("body", "Ready");
+      await loaded();
       body.moment("opened");
     }
     document.body.dataset.ready = "";
@@ -222,3 +229,5 @@ if (state.character) {
     bubble("problem", `The 3D body didn't load. ${(error as Error).message}`);
   }
 }
+// Without a body there is still a chat, or a problem to read.
+void loaded();

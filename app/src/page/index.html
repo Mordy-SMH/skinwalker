@@ -8,11 +8,24 @@
     />
     <title>Skinwalker</title>
     <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./loading.css" />
   </head>
   <body>
+    <section id="loading" role="status">
+      <div class="rings" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <h1>JARVIS</h1>
+      <dl>
+        <dt>ChatGPT</dt>
+        <dd data-part="brain">Connecting…</dd>
+        <dt>3D body</dt>
+        <dd data-part="body">Waiting</dd>
+        <dt>Voice</dt>
+        <dd data-part="voice">Waiting</dd>
+      </dl>
+    </section>
     <div id="stage" aria-hidden="true"></div>
-    <button id="show-access" type="button" aria-expanded="false" aria-controls="access">Access</button>
-    <main>
+    <button id="show-access" type="button" inert aria-expanded="false" aria-controls="access">Access</button>
+    <main inert>
       <div id="chat-bar" hidden>
         <button id="show-chats" type="button" title="Your chats" aria-expanded="false" aria-controls="chats"></button>
         <button id="voice" type="button"></button>
