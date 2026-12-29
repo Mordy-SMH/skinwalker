@@ -108,6 +108,9 @@ def main():
         return download()
     # Everything is on disk by now.
     os.environ["HF_HUB_OFFLINE"] = "1"
+    # On NVIDIA cards, transformers would swap in faster parts from Hugging Face. They aren't on
+    # disk, and some need the triton package, which PyTorch doesn't bring along on Windows.
+    os.environ["USE_HUB_KERNELS"] = "NO"
     if chosen.command == "design":
         design(chosen.folder, chosen.description, chosen.words, chosen.seed)
     else:
