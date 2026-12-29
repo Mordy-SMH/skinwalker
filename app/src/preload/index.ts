@@ -13,14 +13,17 @@ const bridge: Bridge = {
   models: () => ipcRenderer.invoke("models"),
   useModel: (model, effort) => ipcRenderer.invoke("useModel", { model, effort }),
   limits: () => ipcRenderer.invoke("limits"),
+  useVoice: (on) => ipcRenderer.invoke("useVoice", on),
   decide: (id, approve) => ipcRenderer.invoke("decide", { id, approve }),
   removeCommand: (name) => ipcRenderer.invoke("removeCommand", name),
   addFolder: () => ipcRenderer.invoke("addFolder"),
   setFolderWrite: (path, write) => ipcRenderer.invoke("setFolderWrite", { path, write }),
   removeFolder: (path) => ipcRenderer.invoke("removeFolder", path),
+  onVoice: (listener) => void ipcRenderer.on("voice", (_, voice) => listener(voice)),
   onChats: (listener) => void ipcRenderer.on("chats", (_, chats) => listener(chats)),
   onAccess: (listener) => void ipcRenderer.on("access", (_, access) => listener(access)),
-  onPiece: (listener) => void ipcRenderer.on("piece", (_, piece) => listener(piece)),
+  onPart: (listener) => void ipcRenderer.on("part", (_, part) => listener(part)),
+  onHush: (listener) => void ipcRenderer.on("hush", () => listener()),
 };
 
 contextBridge.exposeInMainWorld("skinwalker", bridge);

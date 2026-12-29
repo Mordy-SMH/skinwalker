@@ -6,6 +6,7 @@ import { Assistant } from "../src/core/assistant.ts";
 import type { Brain, Session } from "../src/core/brain.ts";
 import { Chats } from "../src/core/chats.ts";
 import { Memory } from "../src/core/memory.ts";
+import { Narrator, type Part, type Sound } from "../src/core/narrator.ts";
 import { CueReader, type Piece } from "../src/core/cues.ts";
 import { readAnimations, requestMoment, type Animations } from "../src/core/animations.ts";
 import { Body, type Activity } from "../src/page/body.ts";
@@ -54,16 +55,134 @@ describe("cues", () => {
   });
 });
 
-test("speech changes mood at the right word", () => {
-  const log: string[] = [];
-  const speech = new Speech({ text: (more) => log.push(more), mood: (name) => log.push(`<${name}>`), gesture: (name) => log.push(`*${name}*`), mouth: () => {} });
-  speech.add({ type: "text", text: "Hello. " });
-  speech.add({ type: "mood", mood: "sad" });
-  speech.add({ type: "gesture", gesture: "nod" });
-  speech.add({ type: "text", text: "Bye." });
-  for (let i = 0; i < 60; i++) speech.update(1 / 60);
-  expect(log.join("")).toBe("Hello. <sad>*nod*Bye.");
-  expect(speech.talking).toBe(false);
+describe("speech", () => {
+  function setUp() {
+    const log: string[] = [];
+    const page = { hidden: false };
+    const heard = { progress: 0, end: () => {} };
+    const speech = new Speech(
+      {
+        text: (more) => log.push(more),
+        mood: (name) => log.push(`<${name}>`),
+        gesture: (name) => log.push(`*${name}*`),
+        mouth: () => {},
+        play(_, ended) {
+          log.push("(sound)");
+          Object.assign(heard, { progress: 0, end: ended });
+          return { progress: () => heard.progress, stop: () => log.push("(cut)") };
+        },
+      },
+      () => page.hidden,
+    );
+    const pieces: Piece[] = [
+      { type: "text", text: "Hello. " },
+      { type: "mood", mood: "sad" },
+      { type: "gesture", gesture: "nod" },
+      { type: "text", text: "Bye." },
+    ];
+    const spoken: Part = { type: "spoken", pieces, sound: { rate: 1, samples: new ArrayBuffer(0) } };
+    const said = () => log.splice(0).join("");
+    return { speech, page, heard, pieces, spoken, said };
+  }
+
+  test("changes mood at the right word", () => {
+    const { speech, pieces, said } = setUp();
+    pieces.forEach((piece) => speech.add(piece));
+    for (let i = 0; i < 60; i++) speech.update(1 / 60);
+    expect(said()).toBe("Hello. <sad>*nod*Bye.");
+    expect(speech.talking).toBe(false);
+  });
+
+  test("keeps pace with the sound", () => {
+    const { speech, heard, spoken, said } = setUp();
+    speech.add(spoken);
+    speech.add({ type: "text", text: " Oh." });
+    heard.progress = 0.5;
+    speech.update(1);
+    expect(said()).toBe("(sound)Hello");
+    heard.progress = 0.8;
+    speech.update(1);
+    expect(said()).toBe(". <sad>*nod*B");
+    heard.end();
+    expect(said()).toBe("ye.");
+    speech.update(1);
+    expect(said()).toBe(" Oh.");
+    expect(speech.talking).toBe(false);
+  });
+
+  test("goes on while the page is hidden", () => {
+    const { speech, page, heard, spoken, said } = setUp();
+    page.hidden = true;
+    speech.add({ type: "text", text: "Oh. " });
+    speech.add(spoken);
+    speech.add(spoken);
+    expect(said()).toBe("Oh. (sound)");
+    heard.end();
+    expect(said()).toBe("Hello. <sad>Bye.(sound)");
+  });
+
+  test("can be cut short", () => {
+    const { speech, heard, spoken, said } = setUp();
+    speech.add(spoken);
+    speech.add(spoken);
+    heard.progress = 0.5;
+    speech.update(1);
+    speech.finish();
+    expect(said()).toBe("(sound)Hello(cut). <sad>Bye.Hello. <sad>Bye.");
+    expect(speech.talking).toBe(false);
+  });
+});
+
+describe("narrator", () => {
+  function setUp(speak = async (_: string): Promise<Sound | null> => ({ rate: 1, samples: new ArrayBuffer(0) })) {
+    const asked: string[] = [];
+    const shown: string[] = [];
+    const one = (piece: Piece) => (piece.type === "text" ? piece.text : piece.type === "mood" ? `<${piece.mood}>` : `*${piece.gesture}*`);
+    const narrator = new Narrator(
+      (words) => (asked.push(words), speak(words)),
+      (part) => shown.push(part.type === "spoken" ? `(${part.pieces.map(one).join("")})` : one(part)),
+    );
+    const say = (...texts: string[]) => texts.forEach((text) => narrator.add({ type: "text", text }));
+    return { narrator, say, asked, shown };
+  }
+
+  test("speaks a line as soon as it is complete, and keeps the cues in it", async () => {
+    const { narrator, say, asked, shown } = setUp();
+    narrator.add({ type: "mood", mood: "sleepy" });
+    say("Ugh. Fi", "ne, I will ");
+    narrator.add({ type: "gesture", gesture: "sigh" });
+    say("do it now. And th");
+    await vi.waitFor(() => expect(shown).toEqual(["(<sleepy>Ugh. Fine, I will *sigh*do it now. )"]));
+    say("en?");
+    await narrator.end();
+    expect(asked).toEqual(["Ugh. Fine, I will [sigh] do it now.", "And then?"]);
+    expect(shown[1]).toBe("(And then?)");
+  });
+
+  test("leaves out what can't be said", async () => {
+    const { narrator, say, asked, shown } = setUp();
+    say("**Look** at [this](https://a.b/c) or https://a.b/c [B EY1 S] 🦈\n", "🦈 …");
+    await narrator.end();
+    expect(asked).toEqual(["Look at this or link B EY1 S"]);
+    expect(shown[1]).toBe("🦈 …");
+  });
+
+  test("shows a line that couldn't be spoken, in its place", async () => {
+    const { narrator, say, shown } = setUp(async (words) => (words.startsWith("The first") ? null : { rate: 1, samples: new ArrayBuffer(0) }));
+    say("The first line is this one. The second line is this one.");
+    await narrator.end();
+    expect(shown).toEqual(["The first line is this one. ", "(The second line is this one.)"]);
+  });
+
+  test("doesn't wait for the voice once it is hushed", async () => {
+    const { narrator, say, asked, shown } = setUp(() => new Promise(() => {}));
+    say("The first line is this one. The second line is this one.");
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    narrator.hush();
+    await narrator.end();
+    expect(asked).toHaveLength(1);
+    expect(shown.join("")).toBe("The first line is this one. The second line is this one.");
+  });
 });
 
 describe("body", () => {

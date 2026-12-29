@@ -10,7 +10,8 @@ const bridge: DesktopBridge = {
   drag: (grip) => ipcRenderer.send("desktop:drag", grip),
   drop: () => ipcRenderer.send("desktop:drop"),
   onMouse: (listener) => void ipcRenderer.on("mouse", (_, mouse) => listener(mouse)),
-  onPiece: (listener) => void ipcRenderer.on("piece", (_, piece) => listener(piece)),
+  onPart: (listener) => void ipcRenderer.on("part", (_, part) => listener(part)),
+  onHush: (listener) => void ipcRenderer.on("hush", () => listener()),
   onWaiting: (listener) => void ipcRenderer.on("waiting", (_, waiting) => listener(waiting)),
 };
 

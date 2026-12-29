@@ -13,6 +13,8 @@ interface Options {
   spot: unknown;
   save(spot: Spot): void;
   openChat(): void;
+  hasVoice(): boolean;
+  useVoice(on: boolean): void;
 }
 
 /**
@@ -42,8 +44,10 @@ export class Desktop {
       // Clicking or dragging the character leaves the keyboard with whatever is being used.
       focusable: false,
       title: options.name,
-      webPreferences: { preload: join(app.getAppPath(), "dist/preload/desktop.cjs") },
+      webPreferences: { preload: join(app.getAppPath(), "dist/preload/desktop.cjs"), autoplayPolicy: "no-user-gesture-required" },
     });
+    // The chat has the voice. This page plays it too, but only to move the mouth.
+    this.window.webContents.setAudioMuted(true);
     this.window.setIgnoreMouseEvents(true);
     this.tray = new Tray(join(app.getAppPath(), "resources/tray.png"));
     this.tray.setToolTip(options.name);
@@ -84,6 +88,11 @@ export class Desktop {
     this.change({ hidden: !shown });
   }
 
+  /** Bring the menu up to date. The one on a right-click always is. */
+  refreshMenu(): void {
+    this.tray.setContextMenu(this.menu());
+  }
+
   /** While the chat is in use the character is there, so that there is only one of them and nothing covers the words. */
   goToChat(inChat: boolean): void {
     this.inChat = inChat;
@@ -91,7 +100,7 @@ export class Desktop {
   }
 
   /** Tell the page something. */
-  send(channel: "piece" | "waiting", value: unknown): void {
+  send(channel: "part" | "waiting" | "hush", value?: unknown): void {
     if (!this.window.isDestroyed()) this.window.webContents.send(channel, value);
   }
 
@@ -109,7 +118,7 @@ export class Desktop {
 
   private update(): void {
     if (this.window.isDestroyed()) return;
-    this.tray.setContextMenu(this.menu());
+    this.refreshMenu();
     this.window.setBounds(this.bounds());
     if (!this.standing || this.inChat) this.window.hide();
     else if (!this.window.isVisible()) this.window.showInactive();
@@ -151,6 +160,7 @@ export class Desktop {
     return Menu.buildFromTemplate([
       { label: "Open chat", click: this.options.openChat },
       { label: "Show on the desktop", type: "checkbox", checked: this.wanted, click: () => this.show(!this.wanted) },
+      { label: "Voice", type: "checkbox", checked: this.options.hasVoice(), click: ({ checked }) => this.options.useVoice(checked) },
       { label: "Size", submenu: (Object.keys(SIZES) as Size[]).map((name) => size(labels[name], name)) },
       { type: "separator" },
       { label: "Quit", click: () => app.quit() },

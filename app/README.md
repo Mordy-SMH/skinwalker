@@ -22,6 +22,7 @@ You need [Node 22.12 or newer](https://nodejs.org) and a ChatGPT plan that inclu
 
 ```
 page (3D body, chat) ── main process ──┬── brain: ChatGPT through Codex, a separate program
+                                       ├── voice: OmniVoice on your graphics card, a separate program
                                        ├── memory: files the app keeps
                                        ├── command whitelist ── programs and links you approved
                                        └── folder list ── files in folders you opened
@@ -31,6 +32,7 @@ page (3D body, chat) ── main process ──┬── brain: ChatGPT through 
 | --- | --- | --- |
 | Assistant | `src/core/assistant.ts` | Knows no model, character or Windows detail |
 | Brain | `src/core/brain.ts`, `src/main/codex.ts` | Returns text and asks for tools. Another model means another class with the same three methods |
+| Voice | `src/core/narrator.ts`, `src/main/voice.ts` | Gets lines and returns sound. Without it, replies are text |
 | Memory | `src/core/memory.ts` | Facts to keep. Owned by the app, so they outlive the brain and every chat |
 | Chats | `src/core/chats.ts` | One file for each conversation |
 | Commands | `src/core/whitelist.ts` | Runs only what you approved, exactly as you approved it |
@@ -58,6 +60,23 @@ Closing the chat leaves them on the desktop and the app running. If they are hid
 They follow the mouse with their eyes, and think and talk along with a reply. They can't see the screen: the app only knows where the mouse is. A game in exclusive fullscreen covers them, and borderless windowed mode usually doesn't. They are drawn at 30 frames per second while nothing is going on.
 
 The window is in `src/main/desktop.ts` and its page is `src/page/desktop.ts`.
+
+## Voice
+
+The character can say their replies out loud, with their mouth following the sound. The voice is made on your PC by [OmniVoice](../voice/README.md), so nothing extra leaves it. You need an NVIDIA graphics card, and about 10 GB of disk space.
+
+1. Install [uv](https://docs.astral.sh/uv/), which gets Python and the packages: `winget install astral-sh.uv`. Then open a new terminal.
+2. Quit the app and run this here. It downloads several gigabytes, once:
+
+   ```sh
+   npm run setup-voice
+   ```
+
+3. Give the character a voice: a `voice.wav` and `voice.txt` in their folder, as [the voice's README](../voice/README.md#give-a-character-a-voice) explains.
+
+**Voice on** above the chat turns it off and on, and so does the menu on a right-click. Off also frees the graphics card's memory. After the app starts, the voice needs a moment to load, and replies are text until then.
+
+A reply is spoken line by line while the rest is still being written. **Stop** cuts it short, and so does sending the next message. The gestures `sigh` and `laugh` can be heard too. If the voice fails, the reply goes on as text and the chat says why. `voice.log` in the data folder has the details.
 
 ## Chats
 
@@ -99,7 +118,7 @@ An optional `settings.json` there can set `charactersFolder`. It also holds your
 
 ## Characters
 
-Press **Alt** to show the menu, then switch under **Character**. A folder with only a `.vrm` file works. Besides the renderer's files, it can hold `persona.md`, which says who the character is and how they talk. The names under `expressions` in `profile.json`, or else the VRM model's own expressions, become the moods they can show.
+Press **Alt** to show the menu, then switch under **Character**. A folder with only a `.vrm` file works. Besides the renderer's files, it can hold `persona.md`, which says who the character is and how they talk, and [their voice](../voice/README.md#give-a-character-a-voice). The names under `expressions` in `profile.json`, or else the VRM model's own expressions, become the moods they can show.
 
 ### Animations
 
