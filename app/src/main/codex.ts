@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { BrainError, type Brain, type Limit, type Model, type Session } from "../core/brain.ts";
+import type { ToolResult } from "../core/tools.ts";
 
 export interface CodexOptions {
   /** Where Codex keeps the ChatGPT sign-in. Separate from any Codex the user has already. */
@@ -93,7 +94,7 @@ export class CodexBrain implements Brain {
     let cursor: string | null = null;
     do {
       const page: Json = await this.request("model/list", { cursor });
-      for (const { model, displayName, supportedReasoningEfforts, defaultReasoningEffort, isDefault, hidden } of page.data)
+      for (const { model, displayName, supportedReasoningEfforts, defaultReasoningEffort, isDefault, hidden, inputModalities } of page.data)
         if (!hidden)
           models.push({
             id: model,
@@ -101,6 +102,7 @@ export class CodexBrain implements Brain {
             efforts: supportedReasoningEfforts.map((one: Json) => one.reasoningEffort).filter((one: string) => !WORK_MODES.includes(one)),
             defaultEffort: defaultReasoningEffort,
             isDefault,
+            hears: inputModalities.includes("audio"),
           });
       cursor = page.nextCursor;
     } while (cursor);
@@ -156,16 +158,20 @@ export class CodexBrain implements Brain {
     if (session.history.length)
       await this.request("thread/inject_items", {
         threadId: started.thread.id,
-        items: session.history.map(({ from, text }) => ({
+        items: session.history.map(({ from, text, pictures = [] }) => ({
           type: "message",
           role: from === "user" ? "user" : "assistant",
-          content: [{ type: from === "user" ? "input_text" : "output_text", text }],
-        })),
+          content: [
+            // Someone can send a picture without a word.
+            ...(text ? [{ type: from === "user" ? "input_text" : "output_text", text }] : []),
+            ...pictures.flatMap(inline).map((image_url) => ({ type: "input_image", image_url })),
+          ],
+        })).filter(({ content }) => content.length),
       });
     this.thread = started.thread.id;
   }
 
-  async reply(text: string, onText: (text: string) => void, onThought?: (text: string) => void): Promise<void> {
+  async reply(text: string, onText: (text: string) => void, onThought?: (text: string) => void, pictures: string[] = []): Promise<void> {
     if (!this.thread) throw new BrainError("ChatGPT lost its place. Send your message again.");
     const over = new Promise<void>((resolve, reject) => (this.turn = { onText, onThought, resolve, reject }));
     // Codex can stop between the two awaits below. Without this, Node would call that unhandled.
@@ -173,7 +179,7 @@ export class CodexBrain implements Brain {
     try {
       await this.request("turn/start", {
         threadId: this.thread,
-        input: [{ type: "text", text, text_elements: [] }],
+        input: [{ type: "text", text, text_elements: [] }, ...pictures.flatMap(inline).map((url) => ({ type: "image", url }))],
         ...(this.uses.effort && { effort: this.uses.effort }),
         // Newer models give no summary unless asked. OpenAI never gives the thinking itself.
         ...(onThought && { summary: "detailed" }),
@@ -278,8 +284,13 @@ export class CodexBrain implements Brain {
     const isObject = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments);
     const result = await this.session
       .callTool(params.tool, isObject ? params.arguments : {})
-      .catch(() => ({ ok: false, text: "Something went wrong." }));
-    this.write({ id, result: { contentItems: [{ type: "inputText", text: result.text }], success: result.ok } });
+      .catch((): ToolResult => ({ ok: false, text: "Something went wrong." }));
+    const contentItems = [
+      { type: "inputText", text: result.text },
+      ...(result.images ?? []).map((imageUrl) => ({ type: "inputImage", imageUrl })),
+      ...(result.sound ? [{ type: "inputAudio", audioUrl: result.sound }] : []),
+    ];
+    this.write({ id, result: { contentItems, success: result.ok } });
   }
 
   private notice(method: string, params: Json): void {
@@ -310,6 +321,15 @@ export class CodexBrain implements Brain {
       if (status === "failed") turn.reject(explain(error));
       else turn.resolve();
     }
+  }
+}
+
+/** A picture's file as a data URL. One that is gone from the disk is left out. */
+function inline(file: string): string[] {
+  try {
+    return [`data:image/${file.endsWith(".png") ? "png" : "jpeg"};base64,${readFileSync(file, "base64")}`];
+  } catch {
+    return [];
   }
 }
 

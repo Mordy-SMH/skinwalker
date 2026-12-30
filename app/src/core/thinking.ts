@@ -29,6 +29,7 @@ const short = (text: string): string => {
 
 /** Tools list their most telling field first, after an id that means nothing to the user. */
 function aboutOf(tool: Tool | undefined, args: Record<string, unknown>): string {
+  if (tool?.subject) return short(tool.subject(args));
   const fields = Object.keys((tool?.parameters.properties as object | undefined) ?? {});
   const told = fields.filter((field) => field !== "id").map((field) => args[field]);
   return short(told.find((value): value is string => typeof value === "string" && !!value.trim()) ?? "");
