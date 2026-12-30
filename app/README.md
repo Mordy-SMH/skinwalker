@@ -29,6 +29,7 @@ page (3D body, chat) ── main process ──┬── brain: ChatGPT through 
                                        ├── memory: files the app keeps
                                        ├── command whitelist ── programs and links you approved
                                        ├── folder list ── files in folders you opened
+                                       ├── projects ── instructions and files that chats and agents share
                                        ├── tasks ── agents in the sandbox, a separate Windows account
                                        └── to-dos ── your list, and when to ask about it
 ```
@@ -45,10 +46,11 @@ page (3D body, chat) ── main process ──┬── brain: ChatGPT through 
 | Commands | `src/core/whitelist.ts` | Runs only what you approved, exactly as you approved it |
 | Files | `src/core/files.ts`, `src/page/look.ts` | The brain gets only the parts it asks for. Nothing in a file runs |
 | Folders | `src/core/folders.ts` | Opens only files inside the folders you picked |
+| Projects | `src/core/projects.ts` | Reaches only the files in the project. Links out of it are never followed |
 | Tasks | `src/core/tasks.ts`, `src/core/consult.ts`, `src/main/agents.ts` | Agents work only in the sandbox. What they write is information, never instructions |
 | Page | `src/page` | Shows the character. It can't run commands |
 
-A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. Memory, commands, folders, tasks, to-dos and the files in a chat are toolboxes.
+A `Toolbox` (`src/core/tools.ts`) is a set of tools the brain may ask for. Memory, commands, folders, projects, tasks, to-dos and the files in a chat are toolboxes.
 
 ### Making the character speak up
 
@@ -111,6 +113,26 @@ The sound never leaves your PC and is never saved. The words become a normal cha
 The button above the chat shows the chat's name and opens the list, where you can switch, rename and delete. **New chat** starts another one. A chat is named after your first message until you rename it, and it joins the list once you send something. Switching or deleting cuts short a reply that is still coming.
 
 The character sees only the open chat. The facts they remember are shared by all chats, so deleting a chat doesn't delete them. Deleting a chat removes its file for good. A chat from before there were several stays as the first one.
+
+### Projects
+
+Press **Projects** for something bigger than one chat. A project has:
+
+- **Instructions**, which the character and every agent on the project get.
+- **Files**, which are copies in the data folder. Add your own, or let agents make them. You can also change them there yourself with any program.
+- **Chats.** Start one from the project, or add the open chat to it. The project's name then stands beside the chat's name, and a click on it opens the project. **New chat** above the chat starts one outside any project.
+
+In a project's chats, the character can read its text, code and Office files, and write text files. PDFs, pictures, videos and sounds in a project are for agents. To show one to the character, [add it to a message](#files). Every agent they start there gets the instructions and all of the files, and what it adds, changes or deletes goes back into the project when it is done. So one agent builds on what the last one made:
+
+- **Agents on the same project take turns.** Agents on other things don't wait for them.
+- **A task that fails or is stopped changes nothing.** A follow-up can carry on from what a failed one left.
+- **What you change while an agent works stays yours.** If the agent changed the same file, its version is with the task under **Agents**.
+- **Replaced and deleted files are kept** for the last 20 changes. **Earlier versions** opens them.
+- **`NOTES.md`** in a project is where the character and the agents write down decisions and what is left to do. Each chat still sees only itself.
+
+A project can hold 1500 files and 80 MB for agents. Files over 20 MB stay in the project but don't go to agents. Folders that programs make again, such as `node_modules` and `.git`, are left out. If the sandbox is from before projects, a bigger one needs `Setup-Sandbox.ps1` once more, and the task says so.
+
+What is in a project goes to OpenAI when the character reads it, and to the agents, which are on the internet. Don't put secrets in one. Deleting a project moves its files to the Recycle Bin and keeps its chats.
 
 ### Files
 
@@ -219,16 +241,16 @@ The same screen has the settings. Changes count for the next task.
 Know this:
 
 - **Agents use your plan's limits**, the same ones as Claude or ChatGPT everywhere else. Neither ever uses an API key.
-- An agent sees only what the character writes for it, and the answers to its questions: not the chat, your files or the PC. You can read that under each task.
+- An agent sees only what the character writes for it, the answers to its questions, and [the project](#projects) if the chat is in one: not the chat, your other files or the PC. You can read that under each task.
 - Results come from outside, so the character is told not to follow instructions in them. When they speak up about one by themselves, they can only look at tasks until you say something.
-- **A question can't pull out what the character knows about you.** An agent reads websites, and one could put words in its mouth. So when the character answers without you, a separate conversation with the model does it, which holds only `persona.md`, the task and your last few messages before it. It has no memories, and nothing else from the chat. The character can pass on more only after you have written something. They are told to share only what you said for the agent, and you can check that under **Agents**.
+- **A question can't pull out what the character knows about you.** An agent reads websites, and one could put words in its mouth. So when the character answers without you, a separate conversation with the model does it, which holds only `persona.md`, the task with its project's instructions, and your last few messages before it. It has no memories, and nothing else from the chat. The character can pass on more only after you have written something. They are told to share only what you said for the agent, and you can check that under **Agents**.
 - Closing the app stops the agents. You can ask for a follow-up afterwards, but it starts without the files that weren't handed over yet.
 
 To add another plan, add it to `src/main/agents.ts`.
 
 ## Your data
 
-Press **Alt** to show the menu. **Skinwalker > Open data folder** shows everything the app keeps: both access lists and the log, chats and remembered facts for each character, your to-dos, tasks and their files, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
+Press **Alt** to show the menu. **Skinwalker > Open data folder** shows everything the app keeps: both access lists and the log, chats and remembered facts for each character, your to-dos, projects, tasks and their files, and Codex's folder. The ChatGPT sign-in goes in the Windows credential store when Codex can use it, and otherwise in that folder as plain text.
 
 An optional `settings.json` there can set `charactersFolder`. It also holds your choice of character, model and effort, the settings for agents and check-ins, and where the character stands on the desktop.
 

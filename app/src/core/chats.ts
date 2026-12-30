@@ -15,6 +15,8 @@ const UNTITLED = "New chat";
 export interface ChatInfo {
   id: string;
   title: string;
+  /** The project it is in, or empty. */
+  project: string;
   /** When it last changed, in milliseconds. */
   at: number;
 }
@@ -22,6 +24,8 @@ export interface ChatInfo {
 export interface ChatList {
   /** The chat on screen. */
   open: string;
+  /** The project that the chat on screen is in, or empty. */
+  project: string;
   /** The latest first. A new chat joins once something is said in it. */
   all: ChatInfo[];
 }
@@ -34,6 +38,8 @@ const FILE_ADDRESS = /^[\w-]+\/[\w-]+\.\w+$/;
 export class Chat {
   /** The name the user gave it, if any. */
   name = "";
+  /** The project it is in, or empty. */
+  project = "";
 
   constructor(
     readonly id: string,
@@ -51,7 +57,7 @@ export class Chat {
     const [message] = this.messages;
     const first = message ? message.text.replace(/\s+/g, " ").trim() || (message.files?.[0]?.name || "Picture") : UNTITLED;
     const title = this.name || (first.length > MAX_TITLE ? `${first.slice(0, MAX_TITLE - 1)}…` : first);
-    return { id: this.id, title, at: this.at };
+    return { id: this.id, title, project: this.project, at: this.at };
   }
 
   add(message: Message): void {
@@ -127,7 +133,7 @@ export class Chats {
     const only = join(folder, "chat.jsonl");
     if (existsSync(only)) renameSync(only, this.file(randomUUID()));
 
-    const { open, names } = this.readIndex();
+    const { open, names, projects } = this.readIndex();
     for (const file of readdirSync(this.folder)) {
       if (!file.endsWith(".jsonl")) continue;
       const id = file.slice(0, -".jsonl".length);
@@ -135,6 +141,7 @@ export class Chats {
       if (!messages.length) continue;
       const chat = this.make(id, messages, statSync(this.file(id)).mtimeMs);
       if (typeof names[id] === "string") chat.name = names[id];
+      if (typeof projects[id] === "string") chat.project = projects[id];
       this.chats.set(id, chat);
     }
     this.current = this.chats.get(open) ?? this.latest();
@@ -146,12 +153,28 @@ export class Chats {
 
   list(): ChatList {
     const all = [...this.chats.values(), this.current].filter((chat, i, list) => !chat.empty && list.indexOf(chat) === i);
-    return { open: this.current.id, all: all.map((chat) => chat.info).sort((a, b) => b.at - a.at) };
+    return { open: this.current.id, project: this.current.project, all: all.map((chat) => chat.info).sort((a, b) => b.at - a.at) };
   }
 
-  /** Open an empty chat. It leaves no file behind if nothing is said in it. */
-  start(): void {
-    if (!this.current.empty) this.show(this.make(randomUUID()));
+  /** Open an empty chat, in a project if one is given. It leaves no file behind if nothing is said in it. */
+  start(project = ""): void {
+    const chat = this.current.empty ? this.current : this.make(randomUUID());
+    chat.project = project;
+    this.show(chat);
+  }
+
+  /** Put a chat in a project, or take it out of one with an empty id. */
+  move(id: string, project: string): void {
+    (id === this.current.id ? this.current : this.find(id)).project = project;
+    this.saveIndex();
+    this.changed();
+  }
+
+  /** A project was deleted. Its chats go on without it. */
+  leaveProject(project: string): void {
+    for (const chat of [...this.chats.values(), this.current]) if (chat.project === project) chat.project = "";
+    this.saveIndex();
+    this.changed();
   }
 
   switchTo(id: string): void {
@@ -207,19 +230,20 @@ export class Chats {
     return join(this.folder, `${id}.jsonl`);
   }
 
-  private readIndex(): { open: string; names: Record<string, unknown> } {
+  private readIndex(): { open: string; names: Record<string, unknown>; projects: Record<string, unknown> } {
     try {
-      const { open, names } = JSON.parse(readFileSync(this.indexFile, "utf8"));
-      return { open, names: names ?? {} };
+      const { open, names, projects } = JSON.parse(readFileSync(this.indexFile, "utf8"));
+      return { open, names: names ?? {}, projects: projects ?? {} };
     } catch {
       // Missing or damaged. The chats themselves are still there, named after their first message.
-      return { open: "", names: {} };
+      return { open: "", names: {}, projects: {} };
     }
   }
 
   private saveIndex(): void {
-    const named = [...this.chats.values()].filter((chat) => chat.name);
-    save(this.indexFile, { open: this.current.id, names: Object.fromEntries(named.map(({ id, name }) => [id, name])) });
+    const all = [...this.chats.values()];
+    const kept = (key: "name" | "project") => Object.fromEntries(all.filter((chat) => chat[key]).map((chat) => [chat.id, chat[key]]));
+    save(this.indexFile, { open: this.current.id, names: kept("name"), projects: kept("project") });
   }
 }
 

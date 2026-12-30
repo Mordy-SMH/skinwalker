@@ -22,8 +22,8 @@ export interface ToolResult {
 
 /**
  * A set of tools and the code that carries them out: the memory, the command
- * whitelist, the folder list, the tasks for agents, the user's to-dos and the files in a chat. Anything that reaches the PC must go
- * through the whitelist or the folder list.
+ * whitelist, the folder list, the user's projects, the tasks for agents, the user's to-dos and the files in a chat. Anything that reaches the PC must go
+ * through the whitelist or the folder list. Projects reach only the files in the app's own folder for them.
  */
 export interface Toolbox {
   readonly tools: Tool[];

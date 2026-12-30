@@ -75,11 +75,12 @@ function took(ms: number): string {
 }
 
 function taskCard(task: Task, name: string): HTMLElement {
-  const { id, title, state, started, ended, problem, files, provider, gpu } = task;
+  const { id, title, state, started, ended, problem, files, provider, gpu, project, outcome } = task;
   const made = document.createElement("article");
   made.dataset.state = state;
   const facts = [
     STATES[state],
+    ...(project ? [project.name] : []),
     PLANS[provider] ?? provider,
     ...(gpu ? ["graphics card"] : []),
     ended ? took(ended - started) : `since ${new Date(started).toLocaleTimeString([], { timeStyle: "short" })}`,
@@ -87,6 +88,7 @@ function taskCard(task: Task, name: string): HTMLElement {
   made.append(element("strong", "", title), element("p", "label", facts.join(" · ")));
   const open = state === "waiting" || state === "working";
   made.append(talkOf(task, name));
+  if (outcome) made.append(element("p", "label", outcome));
   if (problem === "setup") made.append(element("p", "warning", "Set up or repair the sandbox first: sandbox/README.md in the project's folder says how."));
   if (problem === "sign-in" && provider === "claude") made.append(element("p", "warning", "Sign in to Claude below, then ask for it again."));
   made.append(

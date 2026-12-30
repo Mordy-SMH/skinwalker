@@ -6,6 +6,7 @@ import type { Look, Seen } from "./core/files.ts";
 import type { Folder } from "./core/folders.ts";
 import type { Heard } from "./core/listener.ts";
 import type { Part } from "./core/narrator.ts";
+import type { ProjectInfo } from "./core/projects.ts";
 import type { Point } from "./core/spot.ts";
 import type { AgentSettings, Task } from "./core/tasks.ts";
 import type { Thinking } from "./core/thinking.ts";
@@ -31,6 +32,7 @@ export interface State {
   access: Access;
   agents: Agents;
   todos: Todos;
+  projects: ProjectInfo[];
   /** Whether there is something the character should speak up about. */
   pressing: boolean;
   voice: VoiceStatus;
@@ -98,13 +100,29 @@ export interface Bridge {
   tellNews(): Promise<string | null>;
   /** Cut a reply short, and the voice too. */
   stop(): Promise<void>;
-  /** These three can open another chat, which cuts a reply short. */
-  newChat(): Promise<Shown>;
+  /** These three can open another chat, which cuts a reply short. A new one can start in a project. */
+  newChat(project?: string): Promise<Shown>;
   openChat(id: string): Promise<Shown>;
   deleteChat(id: string): Promise<Shown>;
   /** An empty name brings back the chat's first words. */
   renameChat(id: string, name: string): Promise<Shown>;
+  /** An empty project takes it out of the one it is in. */
+  moveChat(id: string, project: string): Promise<Shown>;
+  /** Asked fresh each time, because the user can change the files outside the app. */
+  projects(): Promise<ProjectInfo[]>;
+  /** Resolves to the new project's id, or to what went wrong. */
+  addProject(name: string): Promise<{ id: string } | { problem: string }>;
   // These resolve to an error message or null.
+  changeProject(id: string, project: { name: string; instructions: string }): Promise<string | null>;
+  /** Its files go to the recycle bin, and its chats stay. */
+  removeProject(id: string): Promise<string | null>;
+  /** Shows the system's picker, for files or for a folder, and copies what the user picks. */
+  addProjectFiles(id: string, kind: "files" | "folder"): Promise<string | null>;
+  removeProjectFile(id: string, path: string): Promise<string | null>;
+  /** Opens the file, or shows it in its folder if it could run. */
+  openProjectFile(id: string, path: string): Promise<string | null>;
+  /** Opens the folder with the files, or the one with versions that were replaced. */
+  showProjectFiles(id: string, which: "files" | "earlier"): Promise<string | null>;
   addTodo(todo: TodoChange): Promise<string | null>;
   changeTodo(id: string, todo: TodoChange): Promise<string | null>;
   finishTodo(id: string, done: boolean): Promise<string | null>;
@@ -152,6 +170,7 @@ export interface Bridge {
   onChats(listener: (chats: ChatList) => void): void;
   onAccess(listener: (access: Access) => void): void;
   onAgents(listener: (agents: Agents) => void): void;
+  onProjects(listener: (projects: ProjectInfo[]) => void): void;
   onTodos(listener: (todos: Todos) => void): void;
   /** Whether there is something to speak up about. */
   onPressing(listener: (pressing: boolean) => void): void;

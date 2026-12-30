@@ -1,5 +1,6 @@
 import type { Shown } from "../bridge.ts";
 import type { ChatInfo, ChatList } from "../core/chats.ts";
+import type { ProjectInfo } from "../core/projects.ts";
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const { skinwalker } = window;
@@ -27,8 +28,10 @@ function button(label: string, className: string, name: string, work: () => void
 }
 
 /** The bar above the chat, and the list of chats it opens. `show` puts another chat on screen. */
-export function showChats(first: ChatList, show: (work: Promise<Shown>) => Promise<void>): void {
+export function showChats(first: ChatList, show: (work: Promise<Shown>) => Promise<void>): { change(work: Promise<Shown>): void; name(projects: ProjectInfo[]): void } {
   let chats = first;
+  /** The names of the projects, by id. */
+  let projects = new Map<string, string>();
   /** The row being renamed or deleted, which must survive a redraw. */
   let editing: { id: string; how: "rename" | "delete" } | null = null;
 
@@ -92,7 +95,7 @@ export function showChats(first: ChatList, show: (work: Promise<Shown>) => Promi
     });
     open.ariaLabel = null;
     const time = document.createElement("small");
-    time.textContent = when(chat.at);
+    time.textContent = [when(chat.at), projects.get(chat.project)].filter(Boolean).join(" · ");
     open.append(time);
     made.append(
       open,
@@ -105,7 +108,8 @@ export function showChats(first: ChatList, show: (work: Promise<Shown>) => Promi
   function draw(): void {
     const { all, open } = chats;
     title.textContent = all.find(({ id }) => id === open)?.title ?? "New chat";
-    start.disabled = !all.some(({ id }) => id === open);
+    // An empty chat in a project can still be swapped for one outside.
+    start.disabled = !all.some(({ id }) => id === open) && !chats.project;
     if (panel.hidden) return;
     const list = document.createElement("ul");
     list.append(...all.map(row));
@@ -134,4 +138,14 @@ export function showChats(first: ChatList, show: (work: Promise<Shown>) => Promi
   skinwalker.onChats(update);
   bar.hidden = false;
   draw();
+  return {
+    change(work) {
+      toggle(false);
+      change(work);
+    },
+    name(all) {
+      projects = new Map(all.map(({ id, name }) => [id, name]));
+      if (!editing) draw();
+    },
+  };
 }
